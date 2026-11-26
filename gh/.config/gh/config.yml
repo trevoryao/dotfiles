@@ -1,0 +1,6 @@
+version: 1
+git_protocol: https
+editor: vim
+prompt: enabled
+aliases:
+  co: pr checkout

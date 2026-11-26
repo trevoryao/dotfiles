@@ -1,0 +1,35 @@
+symbolPreset: unicode
+theme:
+  dark: dark-github
+  light: light
+defaultThinkingLevel: auto
+hideThinkingBlock: true
+colorBlindMode: true
+statusLine:
+  separator: none
+  preset: custom
+  leftSegments:
+    - pi
+    - model
+    - mode
+    - collab
+    - path
+    - context_pct
+    - cost
+  rightSegments:
+    - session_name
+  compactThinkingLevel: false
+  transparent: false
+tui:
+  tight: false
+  textSizing: false
+display:
+  shimmer: classic
+  cacheMissMarker: true
+  showTokenUsage: false
+composer:
+  shape: borderless
+stt:
+  enabled: true
+speech:
+  enabled: false

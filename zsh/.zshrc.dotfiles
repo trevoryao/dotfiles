@@ -1,0 +1,17 @@
+# Personal shell preferences; source before Oh My Zsh loads its theme/plugins.
+ZSH_THEME="trevoryao"
+plugins=(git zsh-autosuggestions you-should-use z terraform)
+zstyle ':omz:update' mode auto
+DISABLE_UNTRACKED_FILES_DIRTY="true"
+unsetopt correct_all correct
+ZSH_THEME_TERM_TAB_TITLE_IDLE="%1~"
+ZSH_THEME_TERM_TITLE_IDLE="%1~"
+
+HIST_STAMPS="dd-mm-yyyy"
+export LANG=en_GB.UTF-8
+export EDITOR=cursor
+export VISUAL="$EDITOR"
+[[ -o interactive ]] && export GPG_TTY="$(tty)"
+
+alias vi="vi -X"
+

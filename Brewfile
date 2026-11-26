@@ -1,0 +1,7 @@
+brew "git"
+brew "git-delta"
+brew "git-lfs"
+brew "gitleaks"
+brew "pre-commit"
+brew "stow"
+brew "yq"

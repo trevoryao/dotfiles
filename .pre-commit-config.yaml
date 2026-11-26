@@ -1,0 +1,16 @@
+repos:
+  - repo: local
+    hooks:
+      - id: publication-index
+        name: Check staged index before commit
+        entry: python3 scripts/publication-check.py staged
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: publication-history
+        name: Check reachable history before push
+        entry: python3 scripts/publication-check.py history
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

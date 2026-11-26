@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Move selected personal preferences between portable and live configs."""
+
+import difflib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+SEGMENTS = ("pi", "model", "mode", "collab", "path", "git", "pr", "context_pct", "cost", "session_name")
+RULES = {
+    "omp": {
+        ("symbolPreset",): ("choice", ("unicode",)),
+        ("theme", "dark"): ("choice", ("dark-github",)),
+        ("theme", "light"): ("choice", ("light",)),
+        ("defaultThinkingLevel",): ("choice", ("off", "minimal", "low", "medium", "high", "xhigh", "auto")),
+        ("hideThinkingBlock",): bool,
+        ("colorBlindMode",): bool,
+        ("statusLine", "separator"): ("choice", ("none",)),
+        ("statusLine", "preset"): ("choice", ("custom",)),
+        ("statusLine", "leftSegments"): ("list", SEGMENTS),
+        ("statusLine", "rightSegments"): ("list", SEGMENTS),
+        ("statusLine", "compactThinkingLevel"): bool,
+        ("statusLine", "transparent"): bool,
+        ("tui", "tight"): bool,
+        ("tui", "textSizing"): bool,
+        ("display", "shimmer"): ("choice", ("classic",)),
+        ("display", "cacheMissMarker"): bool,
+        ("display", "showTokenUsage"): bool,
+        ("composer", "shape"): ("choice", ("borderless",)),
+        ("stt", "enabled"): bool,
+        ("speech", "enabled"): bool,
+    },
+    "vscode": {
+        ("editor.fontFamily",): ("choice", ("'JetBrainsMono Nerd Font', Menlo, Monaco, 'Courier New', monospace",)),
+        ("editor.fontSize",): ("number", 6, 72),
+        ("workbench.colorTheme",): ("choice", ("GitHub Dark High Contrast",)),
+        ("editor.formatOnSave",): bool,
+        ("remote.SSH.connectTimeout",): ("number", 1, 600),
+    },
+}
+RULES["cursor"] = RULES["vscode"]
+
+
+def check(value, rule, path):
+    if rule is bool:
+        valid = type(value) is bool
+    elif rule[0] == "choice":
+        valid = type(value) is str and value in rule[1]
+    elif rule[0] == "number":
+        valid = type(value) in (int, float) and rule[1] <= value <= rule[2]
+    else:
+        allowed = rule[1]
+        valid = (type(value) is list and len(value) <= 16
+                 and all(type(item) is str and item in allowed for item in value))
+    if not valid:
+        raise ValueError(f"invalid preference at {'.'.join(path)}")
+    return value
+
+
+def selected(document, target, strict=False):
+    if type(document) is not dict:
+        raise ValueError("expected a configuration object")
+    rules = RULES[target]
+    parents = {path[:length] for path in rules for length in range(1, len(path))}
+
+    def copy_known(source, destination, prefix=()):
+        for key, value in source.items():
+            path = prefix + (key,)
+            if path in rules:
+                if value is None and not strict:
+                    continue
+                destination[key] = check(value, rules[path], path)
+            elif path in parents:
+                if type(value) is not dict:
+                    raise ValueError(f"expected an object at {'.'.join(path)}")
+                child = {}
+                copy_known(value, child, path)
+                if child:
+                    destination[key] = child
+            elif strict:
+                raise ValueError(f"unrecognized tracked preference at {'.'.join(path)}")
+
+    result = {}
+    copy_known(document, result)
+    return result
+
+
+def jsonc(text):
+    clean = []
+    index, quoted, escaped = 0, False, False
+    while index < len(text):
+        character = text[index]
+        if quoted:
+            clean.append(character)
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                quoted = False
+            index += 1
+        elif character == '"':
+            quoted = True
+            clean.append(character)
+            index += 1
+        elif text.startswith("//", index):
+            newline = text.find("\n", index + 2)
+            if newline < 0:
+                break
+            clean.append("\n")
+            index = newline + 1
+        elif text.startswith("/*", index):
+            end = text.find("*/", index + 2)
+            if end < 0:
+                raise ValueError("unterminated JSONC comment")
+            newlines = text[index:end + 2].count("\n")
+            clean.append("\n" * newlines if newlines else " ")
+            index = end + 2
+        else:
+            clean.append(character)
+            index += 1
+
+    text = "".join(clean)
+    clean, index, quoted, escaped = [], 0, False, False
+    while index < len(text):
+        character = text[index]
+        if quoted:
+            clean.append(character)
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                quoted = False
+        elif character == '"':
+            quoted = True
+            clean.append(character)
+        elif character == ",":
+            following = index + 1
+            while following < len(text) and text[following].isspace():
+                following += 1
+            if following == len(text) or text[following] not in "]}":
+                clean.append(character)
+        else:
+            clean.append(character)
+        index += 1
+    return "".join(clean)
+
+
+def run_yq(arguments, text=None):
+    try:
+        result = subprocess.run(
+            ["yq", *arguments], input=text, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
+        )
+    except FileNotFoundError:
+        raise ValueError("OMP preference sync requires Mike Farah yq") from None
+    except subprocess.CalledProcessError:
+        raise ValueError("could not convert OMP preferences") from None
+    return result.stdout
+
+
+def read_config(path, yaml=False, missing=False):
+    if missing and not path.exists():
+        return {}
+    text = run_yq(["-o=json", ".", str(path)]) if yaml else jsonc(path.read_text(encoding="utf-8"))
+    try:
+        value = json.loads(text)
+    except (ValueError, UnicodeError):
+        raise ValueError("invalid preference configuration") from None
+    if type(value) is not dict:
+        raise ValueError("expected a configuration object")
+    return value
+
+
+def render(document, yaml=False):
+    text = json.dumps(document, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n"
+    return run_yq(["-P", "-I", "2", "."], text) if yaml else text
+
+
+def replace_file(path, contents):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            output.write(contents)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def save_backup(path):
+    descriptor, name = tempfile.mkstemp(prefix=f"{path.name}.bak-before-agent-config.", dir=path.parent)
+    os.close(descriptor)
+    try:
+        shutil.copyfile(path, name)
+    except OSError:
+        os.unlink(name)
+        raise
+
+
+def overlay(original, updates):
+    result = original.copy()
+    for key, value in updates.items():
+        previous = original.get(key)
+        result[key] = overlay(previous, value) if type(value) is dict and type(previous) is dict else value
+    return result
+
+
+def paths(root, home, target):
+    if target == "omp":
+        return home / ".omp/agent/config.yml", root / "omp/.config/omp/portable.yml", True
+    app = "Code" if target == "vscode" else "Cursor"
+    return (home / "Library/Application Support" / app / "User/settings.json",
+            root / "vscode" / app.lower() / "settings.json", False)
+
+
+def main(arguments):
+    if arguments in ([], ["-h"], ["--help"], ["help"]):
+        print("usage: agent-config omp|vscode|cursor pull|push|diff")
+        return
+    if len(arguments) != 2 or arguments[0] not in RULES or arguments[1] not in {"pull", "push", "diff"}:
+        raise ValueError("usage: agent-config omp|vscode|cursor pull|push|diff")
+
+    target, action = arguments
+    root = Path(os.environ.get("DOTFILES_DIR") or Path(__file__).resolve().parents[2])
+    live, tracked, yaml = paths(root, Path.home(), target)
+    live = live.resolve()
+
+    if action == "pull":
+        snapshot = selected(read_config(live, yaml), target)
+        replace_file(tracked, render(snapshot, yaml))
+        print(f"pulled allowlisted preferences for {target}")
+        return
+
+    portable = selected(read_config(tracked, yaml), target, strict=True)
+    current = read_config(live, yaml, missing=True)
+    if action == "diff":
+        before = render(selected(current, target))
+        after = render(portable)
+        difference = "".join(difflib.unified_diff(
+            before.splitlines(True), after.splitlines(True),
+            fromfile="live allowlisted preferences", tofile="tracked preferences",
+        ))
+        print(difference or "live allowlisted preferences already match", end="" if difference else "\n")
+        return
+
+    merged = overlay(current, portable)
+    if live.exists() and merged == current:
+        print("live allowlisted preferences already match")
+        return
+    had_live = live.exists()
+    if had_live:
+        save_backup(live)
+    replace_file(live, render(merged, yaml))
+    print(f"applied allowlisted preferences for {target}")
+    if had_live:
+        print("previous config backed up privately")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (OSError, ValueError, subprocess.SubprocessError, TypeError):
+        print("agent-config failed; config and preference values were withheld", file=sys.stderr)
+        sys.exit(1)
