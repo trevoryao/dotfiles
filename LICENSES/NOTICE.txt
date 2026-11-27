@@ -1,3 +1,5 @@
 The exact local `trevoryao.zsh-theme` file is an agnoster-derived personal variant. The original agnoster theme was published by agnoster at https://gist.github.com/agnoster/3712874. Oh My Zsh distributes the corresponding agnoster theme under the MIT License; its notice is retained in `oh-my-zsh-MIT.txt`. This repository does not vendor Oh My Zsh itself.
 
 The referenced repository has no declared license in GitHub metadata; it is acknowledged for design inspiration only. No upstream implementation is copied or relicensed here.
+
+`plugins/pi-caffeinated/` vendors pi-caffeinated v0.1.2 by Tanishq Kancharla from https://github.com/tanishqkancharla/pi-caffeinated under the MIT License. Its license is retained at `plugins/pi-caffeinated/LICENSE`; local changes adapt SDK types, display widths, and Escape handling to native OMP.

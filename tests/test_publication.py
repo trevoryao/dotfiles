@@ -94,6 +94,9 @@ class PublicationGuardTests(unittest.TestCase):
     def test_private_state_and_work_paths_are_denied_at_the_staged_boundary(self):
         for number, path in enumerate((
             "omp/.omp/sessions/session.json",
+            "omp/.omp/agent/rules/work-secrets.md",
+            "ssh/.ssh/id_ed25519",
+            "ssh/.ssh/config",
             "work/profile.zsh",
             "vscode/private-settings.json",
             "settings.local.json",
@@ -111,7 +114,13 @@ class PublicationGuardTests(unittest.TestCase):
                 self.assertNotIn(path, result.stdout + result.stderr)
 
     def test_exact_portable_projection_path_is_allowed(self):
-        self.stage("omp/.config/omp/portable.yml", "theme:\n  dark: dark-github\n")
+        for path in (
+            "omp/.config/omp/portable.yml",
+            "omp/.omp/backup-config.sh",
+            "omp/.omp/agent/rules/no-incidental-architecture-doc-updates.md",
+            "ssh/.ssh/personal.conf",
+        ):
+            self.stage(path, "fixture: portable\n")
 
         result = self.invoke()
 

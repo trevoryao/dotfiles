@@ -23,6 +23,17 @@ INTERNAL_HOST = re.compile(
 PRIVATE_HOST_SUFFIXES = (".internal", ".corp", ".lan", ".local", ".localhost", ".intranet")
 PUBLISHED_PATHS = {
     "omp/.config/omp/portable.yml",
+    "omp/.omp/backup-config.sh",
+    "omp/.omp/agent/rules/explicit-commit-approval-gate.md",
+    "omp/.omp/agent/rules/no-ticket-hunting.md",
+    "omp/.omp/agent/rules/no-ui-workarounds-without-authorization.md",
+    "omp/.omp/agent/rules/omit-missing-ticket-references.md",
+    "omp/.omp/agent/rules/no-unrequested-ticket-hunting.md",
+    "omp/.omp/agent/rules/honor-explicit-pr-metadata-waivers.md",
+    "omp/.omp/agent/rules/plain-pr-requests-use-cpcp.md",
+    "omp/.omp/agent/rules/stop-on-aws-auth-denial.md",
+    "omp/.omp/agent/rules/no-incidental-architecture-doc-updates.md",
+    "ssh/.ssh/personal.conf",
     "vscode/code/settings.json",
     "vscode/cursor/settings.json",
     "zsh/.oh-my-zsh/custom/themes/trevoryao.zsh-theme",

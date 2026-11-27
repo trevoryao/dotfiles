@@ -54,7 +54,7 @@ link_packages() {
     return 1
   }
   local failed=0 package
-  for package in zsh git vim gh shell omp; do
+  for package in zsh git vim gh shell omp ssh; do
     if ! (cd -- "$ROOT" && stow --no-folding --target="$HOME" "$package"); then
       printf 'Stow could not link %s; resolve conflicts and retry.\n' "$package" >&2
       failed=1
@@ -68,6 +68,26 @@ link_packages() {
     printf '[include]\n\tpath = ~/.config/git/personal.inc\n' > "$HOME/.gitconfig"
   elif ! grep -Fq '.config/git/personal.inc' "$HOME/.gitconfig"; then
     echo 'Add ~/.config/git/personal.inc as an include in the existing local ~/.gitconfig.'
+  fi
+
+  if [[ ! -e "$HOME/.ssh/config" && ! -L "$HOME/.ssh/config" ]]; then
+    mkdir -p -m 700 "$HOME/.ssh"
+    (
+      umask 077
+      set -o noclobber
+      cat > "$HOME/.ssh/config" <<'SSHCONFIG'
+Host *
+    Include ~/.ssh/config.d/early
+Host *
+    Include ~/.orbstack/ssh/config
+Host *
+    Include ~/.ssh/personal.conf
+Host *
+    Include ~/.ssh/config.d/hosts
+SSHCONFIG
+    )
+  elif ! grep -Fq '.ssh/personal.conf' "$HOME/.ssh/config"; then
+    echo 'Preserve the local ~/.ssh/config and include ~/.ssh/personal.conf before work host settings.'
   fi
 
   if [[ ! -e "$HOME/.zshrc" && ! -L "$HOME/.zshrc" ]]; then

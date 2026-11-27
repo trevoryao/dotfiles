@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Move selected personal preferences between portable and live configs."""
 
+import ctypes
+import fcntl
 import difflib
 import json
 import os
@@ -164,10 +166,21 @@ def run_yq(arguments, text=None):
     return result.stdout
 
 
-def read_config(path, yaml=False, missing=False):
-    if missing and not path.exists():
-        return {}
-    text = run_yq(["-o=json", ".", str(path)]) if yaml else jsonc(path.read_text(encoding="utf-8"))
+def read_snapshot(path, missing=False):
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        if missing:
+            return None
+        raise
+
+
+def parse_config(contents, yaml=False):
+    try:
+        text = contents.decode("utf-8")
+    except UnicodeError:
+        raise ValueError("invalid preference configuration") from None
+    text = run_yq(["-o=json", "."], text) if yaml else jsonc(text)
     try:
         value = json.loads(text)
     except (ValueError, UnicodeError):
@@ -177,31 +190,266 @@ def read_config(path, yaml=False, missing=False):
     return value
 
 
-def render(document, yaml=False):
-    text = json.dumps(document, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n"
-    return run_yq(["-P", "-I", "2", "."], text) if yaml else text
+def read_config(path, yaml=False, missing=False):
+    contents = read_snapshot(path, missing)
+    if contents is None:
+        return {}, None
+    return parse_config(contents, yaml), contents
 
-
-def replace_file(path, contents):
+def stage_file(path, contents):
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as output:
             output.write(contents)
-        os.replace(temporary, path)
-    finally:
+            output.flush()
+            os.fsync(output.fileno())
+    except BaseException:
         if os.path.exists(temporary):
             os.unlink(temporary)
-
-
-def save_backup(path):
-    descriptor, name = tempfile.mkstemp(prefix=f"{path.name}.bak-before-agent-config.", dir=path.parent)
-    os.close(descriptor)
-    try:
-        shutil.copyfile(path, name)
-    except OSError:
-        os.unlink(name)
         raise
+    return Path(temporary)
+
+
+def exchange_files(source, destination):
+    library = ctypes.CDLL(None, use_errno=True)
+    source, destination = os.fsencode(source), os.fsencode(destination)
+    try:
+        # RENAME_SWAP (Darwin) and RENAME_EXCHANGE (Linux) both use flag 0x2.
+        if sys.platform == "darwin":
+            rename = library.renamex_np
+            rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+            rename.restype = ctypes.c_int
+            result = rename(source, destination, 0x00000002)
+        elif sys.platform.startswith("linux"):
+            rename = library.renameat2
+            rename.argtypes = (
+                ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                ctypes.c_char_p, ctypes.c_uint,
+            )
+            rename.restype = ctypes.c_int
+            # -100 is AT_FDCWD on Linux.
+            result = rename(-100, source, -100, destination, 0x00000002)
+        else:
+            raise OSError("atomic file exchange is unavailable")
+    except AttributeError:
+        raise OSError("atomic file exchange is unavailable") from None
+    if result:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(destination))
+
+def within(path, parent):
+    try:
+        path.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def ensure_live_external(path, root):
+    try:
+        target = path.resolve()
+        repository = root.resolve()
+    except (OSError, RuntimeError):
+        raise ValueError("could not resolve live configuration path") from None
+    if within(target, repository):
+        raise ValueError("live configuration resolves into the portable repository")
+    return target
+
+def links_match(links):
+    for link, target in links:
+        try:
+            if link.resolve() != target:
+                return False
+        except (OSError, RuntimeError):
+            return False
+    return True
+
+
+def private_backup_dir(home, root):
+    directory = home / ".cache/agent-config"
+    repository = root.resolve()
+    resolved = directory.resolve()
+    if within(resolved, repository) or any(
+        (ancestor / ".git").exists() for ancestor in (resolved, *resolved.parents)
+    ):
+        raise ValueError("private backups must be outside every Git worktree")
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if directory.is_symlink():
+        raise ValueError("private backup directory must not be a symlink")
+    os.chmod(directory, 0o700)
+    resolved = directory.resolve()
+    if within(resolved, repository) or any(
+        (ancestor / ".git").exists() for ancestor in (resolved, *resolved.parents)
+    ):
+        raise ValueError("private backups must be outside every Git worktree")
+    return directory
+
+
+def save_backup(path, contents, directory):
+    descriptor, name = tempfile.mkstemp(
+        prefix=f"{path.name}.bak-before-agent-config.", dir=directory,
+    )
+    try:
+        with os.fdopen(descriptor, "wb") as output:
+            output.write(contents)
+    except BaseException:
+        if os.path.exists(name):
+            os.unlink(name)
+        raise
+    return Path(name)
+
+
+def lock_preferences(directory):
+    descriptor = os.open(
+        directory / ".lock", os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600,
+    )
+    try:
+        os.fchmod(descriptor, 0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+def write_checked(path, contents, expected, destination, home, root, links=()):
+    # ponytail: application writers do not share this lock; use native CAS when available.
+    backup_dir = private_backup_dir(home, root)
+    descriptor = lock_preferences(backup_dir)
+    temporary = None
+    preserve_temporary = False
+    backup = None
+
+    def restore_displaced():
+        nonlocal preserve_temporary
+        preserve_temporary = True
+        exchange_files(temporary, path)
+        displaced_again = read_snapshot(temporary)
+        if displaced_again != contents.encode("utf-8"):
+            save_backup(path, displaced_again, backup_dir)
+        preserve_temporary = False
+
+    try:
+        for source, snapshot in expected:
+            if read_snapshot(source, missing=True) != snapshot:
+                raise ValueError("preferences changed during synchronization; retry")
+        if not links_match(links):
+            raise ValueError("live configuration link changed during synchronization; retry")
+        if path.is_symlink():
+            raise ValueError("refusing to replace a symlinked preference file")
+        previous = read_snapshot(path, missing=True)
+        if previous != destination:
+            raise ValueError("preferences changed during synchronization; retry")
+        if previous is not None:
+            backup = save_backup(path, previous, backup_dir)
+        temporary = stage_file(path, contents)
+        if previous is None:
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                raise ValueError("preferences changed during synchronization; retry") from None
+            return False
+        exchange_files(temporary, path)
+        try:
+            displaced = read_snapshot(temporary)
+        except BaseException:
+            try:
+                restore_displaced()
+            except OSError:
+                preserve_temporary = True
+            raise
+        links_unchanged = links_match(links)
+        if displaced != previous or not links_unchanged:
+            try:
+                restore_displaced()
+            except OSError:
+                preserve_temporary = True
+                raise ValueError("preferences changed during synchronization; recovery snapshot retained") from None
+            if backup is not None:
+                backup.unlink()
+                backup = None
+            message = "preferences changed during synchronization; retry"
+            if not links_unchanged:
+                message = "live configuration link changed during synchronization; retry"
+            raise ValueError(message)
+        return True
+    finally:
+        try:
+            if temporary is not None and temporary.exists() and not preserve_temporary:
+                temporary.unlink()
+        finally:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+            os.close(descriptor)
+
+_MISSING = object()
+
+
+def preference_value(document, path):
+    value = document
+    for key in path:
+        if type(value) is not dict or key not in value:
+            return _MISSING
+        value = value[key]
+    return value
+
+
+def leaves(document, prefix=()):
+    for key, value in document.items():
+        path = prefix + (key,)
+        if type(value) is dict:
+            yield from leaves(value, path)
+        else:
+            yield path, value
+
+
+def set_omp_preference(live_target, path, value):
+    executable = shutil.which("omp")
+    if executable is None:
+        raise ValueError("OMP preference sync requires the omp config command")
+    command = [executable, "config", "reset", ".".join(path)]
+    if value is not _MISSING:
+        argument = value if type(value) is str else json.dumps(value, ensure_ascii=False, allow_nan=False)
+        command = [executable, "config", "set", ".".join(path), argument]
+    environment = os.environ.copy()
+    environment["PI_CODING_AGENT_DIR"] = str(live_target.parent)
+    try:
+        result = subprocess.run(
+            command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env=environment, check=False,
+        )
+    except OSError:
+        raise ValueError("could not update OMP preferences") from None
+    if result.returncode:
+        raise ValueError("could not update OMP preferences")
+
+
+def rollback_omp_preferences(live, live_target, changes, home, root):
+    if not changes:
+        return
+    try:
+        backup_dir = private_backup_dir(home, root)
+    except (OSError, ValueError):
+        return
+    for path, previous, written in reversed(changes):
+        try:
+            if ensure_live_external(live, root) != live_target:
+                continue
+            document, snapshot = read_config(live_target, True, missing=True)
+            if preference_value(document, path) != written:
+                continue
+            if snapshot is not None:
+                save_backup(live_target, snapshot, backup_dir)
+            set_omp_preference(live_target, path, previous)
+            if ensure_live_external(live, root) == live_target and live_target.is_file():
+                os.chmod(live_target, 0o600)
+        except (OSError, ValueError, subprocess.SubprocessError, TypeError):
+            continue
+
+
+def render(document, yaml=False):
+    text = json.dumps(document, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n"
+    return run_yq(["-P", "-I", "2", "."], text) if yaml else text
 
 
 def overlay(original, updates):
@@ -229,19 +477,31 @@ def main(arguments):
 
     target, action = arguments
     root = Path(os.environ.get("DOTFILES_DIR") or Path(__file__).resolve().parents[2])
-    live, tracked, yaml = paths(root, Path.home(), target)
-    live = live.resolve()
+    home = Path.home()
+    live, tracked, yaml = paths(root, home, target)
 
     if action == "pull":
-        snapshot = selected(read_config(live, yaml), target)
-        replace_file(tracked, render(snapshot, yaml))
+        if tracked.is_symlink():
+            raise ValueError("refusing to replace a symlinked portable preference file")
+        tracked_snapshot = read_snapshot(tracked, missing=True)
+        ensure_live_external(live, root)
+        live_document, live_snapshot = read_config(live, yaml)
+        snapshot = selected(live_document, target)
+        write_checked(
+            tracked, render(snapshot, yaml),
+            ((live, live_snapshot), (tracked, tracked_snapshot)),
+            tracked_snapshot, home, root,
+        )
         print(f"pulled allowlisted preferences for {target}")
         return
 
-    portable = selected(read_config(tracked, yaml), target, strict=True)
-    current = read_config(live, yaml, missing=True)
+    portable_document, tracked_snapshot = read_config(tracked, yaml)
+    portable = selected(portable_document, target, strict=True)
+    current_document, live_snapshot = read_config(live, yaml, missing=True)
+    current = current_document
     if action == "diff":
-        before = render(selected(current, target))
+        current = selected(current_document, target)
+        before = render(current)
         after = render(portable)
         difference = "".join(difflib.unified_diff(
             before.splitlines(True), after.splitlines(True),
@@ -250,14 +510,77 @@ def main(arguments):
         print(difference or "live allowlisted preferences already match", end="" if difference else "\n")
         return
 
-    merged = overlay(current, portable)
-    if live.exists() and merged == current:
+    if target == "omp":
+        # OMP's native CLI addresses only config.yml under PI_CODING_AGENT_DIR.
+        live_target = ensure_live_external(live, root)
+        if live.is_symlink() and live_target.name != live.name:
+            raise ValueError("OMP config symlink target cannot be addressed safely")
+        updates = list(leaves(portable))
+        if not any(preference_value(current, path) != value for path, value in updates):
+            print("live allowlisted preferences already match")
+            return
+        fresh_document, _ = read_config(live, yaml, missing=True)
+        fresh = fresh_document
+        for path, value in updates:
+            observed = preference_value(fresh, path)
+            previous = preference_value(current, path)
+            if observed != value and observed != previous:
+                raise ValueError("OMP preference changed during synchronization; retry")
+        backup_dir = private_backup_dir(home, root)
+        descriptor = lock_preferences(backup_dir)
+        backed_up = False
+        applied = []
+        pending = None
+        try:
+            for path, value in updates:
+                if read_snapshot(tracked, missing=True) != tracked_snapshot:
+                    raise ValueError("portable preferences changed during synchronization; retry")
+                if ensure_live_external(live, root) != live_target:
+                    raise ValueError("live configuration link changed during synchronization; retry")
+                fresh_document, fresh_snapshot = read_config(live, yaml, missing=True)
+                fresh = fresh_document
+                observed = preference_value(fresh, path)
+                if observed == value:
+                    continue
+                previous = preference_value(current, path)
+                if observed != previous:
+                    raise ValueError("OMP preference changed during synchronization; retry")
+                if fresh_snapshot is not None:
+                    save_backup(live_target, fresh_snapshot, backup_dir)
+                    backed_up = True
+                pending = (path, observed, value)
+                set_omp_preference(live_target, path, value)
+                applied.append(pending)
+                pending = None
+                if ensure_live_external(live, root) != live_target:
+                    raise ValueError("live configuration link changed during synchronization; retry")
+                if not live_target.is_file():
+                    raise ValueError("OMP configuration did not remain a regular file")
+                os.chmod(live_target, 0o600)
+            if read_snapshot(tracked, missing=True) != tracked_snapshot:
+                raise ValueError("portable preferences changed during synchronization; retry")
+        except (OSError, ValueError, subprocess.SubprocessError, TypeError):
+            changes = applied + ([pending] if pending is not None else [])
+            rollback_omp_preferences(live, live_target, changes, home, root)
+            raise
+        finally:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+            os.close(descriptor)
+        print(f"applied allowlisted preferences for {target}")
+        if backed_up:
+            print("previous config backed up privately")
+        return
+
+    live_target = ensure_live_external(live, root)
+    merged = overlay(current_document, portable)
+    if merged == current_document:
         print("live allowlisted preferences already match")
         return
-    had_live = live.exists()
-    if had_live:
-        save_backup(live)
-    replace_file(live, render(merged, yaml))
+    had_live = write_checked(
+        live_target, render(merged),
+        ((tracked, tracked_snapshot), (live, live_snapshot), (live_target, live_snapshot)),
+        live_snapshot, home, root, ((live, live_target),),
+    )
     print(f"applied allowlisted preferences for {target}")
     if had_live:
         print("previous config backed up privately")

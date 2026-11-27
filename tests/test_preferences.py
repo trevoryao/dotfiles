@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import stat
 import sys
 import tempfile
 import unittest
@@ -22,11 +23,175 @@ class PreferenceSyncTests(unittest.TestCase):
         self.env = os.environ.copy()
         self.env.update(HOME=str(self.home), DOTFILES_DIR=str(self.dotfiles))
 
-    def invoke(self, target, action):
+    def invoke(self, target, action, extra_env=None):
+        environment = self.env.copy()
+        if extra_env:
+            environment.update(extra_env)
         return subprocess.run(
             [sys.executable, str(SYNC), target, action], cwd=self.base,
-            env=self.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
+
+    def backups(self, filename):
+        directory = self.home / ".cache/agent-config"
+        return list(directory.glob(f"{filename}.bak-before-agent-config.*")) if directory.exists() else []
+
+    def install_fake_omp(self, fail_key=None, concurrent_edit=False):
+        yq = shutil.which("yq")
+        self.assertIsNotNone(yq)
+        binary_dir = self.base / "bin"
+        binary_dir.mkdir(exist_ok=True)
+        executable = binary_dir / "omp"
+        executable.write_text("""#!/usr/bin/env python3
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+if sys.argv[1:2] != ["config"] or len(sys.argv) not in (4, 5):
+    sys.exit(2)
+action, key = sys.argv[2:4]
+config = Path(os.environ["PI_CODING_AGENT_DIR"]) / "config.yml"
+if action == "set" and len(sys.argv) == 5:
+    if key == os.environ.get("AGENT_CONFIG_TEST_FAIL_KEY"):
+        if os.environ.get("AGENT_CONFIG_TEST_CONCURRENT_EDIT"):
+            subprocess.run(
+                [os.environ["AGENT_CONFIG_TEST_YQ"], "-i", ".externalEdit = true", str(config)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            subprocess.run(
+                [os.environ["AGENT_CONFIG_TEST_YQ"], "-i", ".theme.dark = " + json.dumps("concurrent-choice"), str(config)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        sys.exit(1)
+    raw = sys.argv[4]
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        value = raw
+    expression = "." + key + " = " + json.dumps(value, ensure_ascii=False)
+elif action == "reset" and len(sys.argv) == 4:
+    expression = "del(." + key + ")"
+else:
+    sys.exit(2)
+result = subprocess.run(
+    [os.environ["AGENT_CONFIG_TEST_YQ"], "-i", expression, str(config)],
+    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+)
+sys.exit(result.returncode)
+""", encoding="utf-8")
+        executable.chmod(0o755)
+        self.env["AGENT_CONFIG_TEST_YQ"] = yq
+        if fail_key:
+            self.env["AGENT_CONFIG_TEST_FAIL_KEY"] = fail_key
+        if concurrent_edit:
+            self.env["AGENT_CONFIG_TEST_CONCURRENT_EDIT"] = "true"
+        self.env["PATH"] = str(binary_dir) + os.pathsep + self.env["PATH"]
+
+    def install_yq_race(self, target, contents, trigger):
+        real_yq = shutil.which("yq")
+        self.assertIsNotNone(real_yq)
+        binary_dir = self.base / "race-bin"
+        binary_dir.mkdir(exist_ok=True)
+        counter = self.base / "yq-count"
+        wrapper = binary_dir / "yq"
+        wrapper.write_text("""#!/usr/bin/env python3
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+arguments = sys.argv[1:]
+payload = sys.stdin.buffer.read()
+result = subprocess.run(
+    [os.environ["AGENT_CONFIG_REAL_YQ"], *arguments],
+    input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+)
+if arguments[:2] == ["-o=json", "."]:
+    counter = Path(os.environ["AGENT_CONFIG_RACE_COUNT"])
+    count = int(counter.read_text()) + 1 if counter.exists() else 1
+    counter.write_text(str(count))
+    if count == int(os.environ["AGENT_CONFIG_RACE_TRIGGER"]):
+        Path(os.environ["AGENT_CONFIG_RACE_TARGET"]).write_text(
+            os.environ["AGENT_CONFIG_RACE_CONTENT"], encoding="utf-8",
+        )
+sys.stdout.buffer.write(result.stdout)
+sys.stderr.buffer.write(result.stderr)
+sys.exit(result.returncode)
+""", encoding="utf-8")
+        wrapper.chmod(0o755)
+        self.env.update({
+            "AGENT_CONFIG_REAL_YQ": real_yq,
+            "AGENT_CONFIG_RACE_TARGET": str(target),
+            "AGENT_CONFIG_RACE_CONTENT": contents,
+            "AGENT_CONFIG_RACE_TRIGGER": str(trigger),
+            "AGENT_CONFIG_RACE_COUNT": str(counter),
+            "PATH": str(binary_dir) + os.pathsep + self.env["PATH"],
+        })
+
+    def startup_env(self, script, **variables):
+        directory = self.base / "python-startup"
+        directory.mkdir(exist_ok=True)
+        (directory / "sitecustomize.py").write_text(script, encoding="utf-8")
+        environment = {"PYTHONPATH": str(directory)}
+        environment.update({key: str(value) for key, value in variables.items()})
+        return environment
+
+    def renamex_interceptor(self, target, action, contents="", rollback_contents=""):
+        script = """import ctypes
+import errno
+import os
+from pathlib import Path
+
+real_cdll = ctypes.CDLL
+target = Path(os.environ["AGENT_CONFIG_RENAMEX_TARGET"]).resolve()
+action = os.environ["AGENT_CONFIG_RENAMEX_ACTION"]
+contents = os.environ["AGENT_CONFIG_RENAMEX_CONTENT"]
+rollback_contents = os.environ["AGENT_CONFIG_RENAMEX_ROLLBACK_CONTENT"]
+calls = 0
+
+class LibraryProxy:
+    def __init__(self, library):
+        self.library = library
+
+    def __getattr__(self, name):
+        if name not in ("renamex_np", "renameat2"):
+            return getattr(self.library, name)
+        function = getattr(self.library, name)
+        if name == "renamex_np":
+            destination_index = 1
+            function.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+        else:
+            destination_index = 3
+            function.argtypes = (
+                ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                ctypes.c_char_p, ctypes.c_uint,
+            )
+        function.restype = ctypes.c_int
+        def intercepted(*arguments):
+            global calls
+            if Path(os.fsdecode(arguments[destination_index])).resolve() == target:
+                if action == "race" and calls == 0:
+                    target.write_text(contents, encoding="utf-8")
+                elif action == "race" and calls == 1 and rollback_contents:
+                    target.write_text(rollback_contents, encoding="utf-8")
+                elif action == "fail":
+                    ctypes.set_errno(errno.EIO)
+                    return -1
+                calls += 1
+            return function(*arguments)
+        intercepted.argtypes = None
+        intercepted.restype = ctypes.c_int
+        return intercepted
+
+ctypes.CDLL = lambda *args, **kwargs: LibraryProxy(real_cdll(*args, **kwargs))
+"""
+        return self.startup_env(script, AGENT_CONFIG_RENAMEX_TARGET=target,
+                                AGENT_CONFIG_RENAMEX_ACTION=action,
+                                AGENT_CONFIG_RENAMEX_CONTENT=contents,
+                                AGENT_CONFIG_RENAMEX_ROLLBACK_CONTENT=rollback_contents)
+
 
     def test_editor_push_merges_selected_values_and_keeps_other_settings(self):
         tracked = self.dotfiles / "vscode/code/settings.json"
@@ -44,15 +209,22 @@ class PreferenceSyncTests(unittest.TestCase):
             '  "custom.url": "https://example.invalid/a,}",\n'
             '}\n', encoding="utf-8",
         )
+        original = live.read_bytes()
 
         result = self.invoke("vscode", "push")
 
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stat.S_IMODE(live.stat().st_mode), 0o600)
         merged = json.loads(live.read_text(encoding="utf-8"))
         self.assertEqual(merged["editor.fontSize"], 13)
         self.assertEqual(merged["window.zoomLevel"], 2)
         self.assertEqual(merged["custom.url"], "https://example.invalid/a,}")
-        self.assertTrue(list(live.parent.glob("settings.json.bak-before-agent-config.*")))
+        backups = self.backups("settings.json")
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), original)
+        self.assertEqual(stat.S_IMODE(backups[0].stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(backups[0].parent.stat().st_mode), 0o700)
+        self.assertEqual(list(live.parent.glob("settings.json.bak-before-agent-config.*")), [])
 
     def test_invalid_or_unreviewed_editor_preferences_do_not_write(self):
         tracked = self.dotfiles / "vscode/code/settings.json"
@@ -71,7 +243,7 @@ class PreferenceSyncTests(unittest.TestCase):
                 result = self.invoke("vscode", "push")
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(live.read_text(encoding="utf-8"), original)
-                self.assertEqual(list(live.parent.glob("settings.json.bak-before-agent-config.*")), [])
+                self.assertEqual(self.backups("settings.json"), [])
 
     def test_invalid_jsonc_comments_cannot_join_tokens_and_write_settings(self):
         tracked = self.dotfiles / "vscode/code/settings.json"
@@ -86,13 +258,275 @@ class PreferenceSyncTests(unittest.TestCase):
 
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(live.read_text(encoding="utf-8"), original)
-        self.assertEqual(list(live.parent.glob("settings.json.bak-before-agent-config.*")), [])
+        self.assertEqual(self.backups("settings.json"), [])
+
+    def test_editor_push_rejects_concurrent_edit_between_read_and_commit(self):
+        tracked = self.dotfiles / "vscode/code/settings.json"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text('{"editor.fontSize": 13}\n', encoding="utf-8")
+        live = self.home / "Library/Application Support/Code/User/settings.json"
+        live.parent.mkdir(parents=True)
+        original = '{"editor.fontSize": 11, "window.zoomLevel": 2}\n'
+        concurrent = '{"editor.fontSize": 11, "window.zoomLevel": 3}\n'
+        late_concurrent = '{"editor.fontSize": 11, "window.zoomLevel": 4}\n'
+
+        for late in ("", late_concurrent):
+            with self.subTest(rollback_race=bool(late)):
+                live.write_text(original, encoding="utf-8")
+                result = self.invoke(
+                    "vscode", "push", self.renamex_interceptor(live, "race", concurrent, late),
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(live.read_text(encoding="utf-8"), concurrent)
+                backups = self.backups("settings.json")
+                if late:
+                    self.assertIn(late.encode("utf-8"), [backup.read_bytes() for backup in backups])
+                else:
+                    self.assertEqual(backups, [])
+
+    def test_failed_editor_commit_retains_private_recovery_snapshot(self):
+        tracked = self.dotfiles / "vscode/code/settings.json"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text('{"editor.fontSize": 13}\n', encoding="utf-8")
+        live = self.home / "Library/Application Support/Code/User/settings.json"
+        live.parent.mkdir(parents=True)
+        original = b'{"editor.fontSize": 11}\n'
+        live.write_bytes(original)
+
+        result = self.invoke("vscode", "push", self.renamex_interceptor(live, "fail"))
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(live.read_bytes(), original)
+        backups = self.backups("settings.json")
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), original)
+        self.assertEqual(stat.S_IMODE(backups[0].stat().st_mode), 0o600)
+
+    def test_editor_push_preserves_external_live_symlink(self):
+        tracked = self.dotfiles / "vscode/code/settings.json"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text('{"editor.fontSize": 13}\n', encoding="utf-8")
+        live = self.home / "Library/Application Support/Code/User/settings.json"
+        live.parent.mkdir(parents=True)
+        target = self.base / "external/settings.json"
+        target.parent.mkdir()
+        target.write_text('{"editor.fontSize": 11, "window.zoomLevel": 2}\n', encoding="utf-8")
+        live.symlink_to(target)
+
+        result = self.invoke("vscode", "push")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(live.is_symlink())
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["editor.fontSize"], 13)
+
+    def test_editor_push_refuses_live_symlink_into_portable_repository(self):
+        tracked = self.dotfiles / "vscode/code/settings.json"
+        tracked.parent.mkdir(parents=True)
+        original = '{"editor.fontSize": 13}\n'
+        tracked.write_text(original, encoding="utf-8")
+        live = self.home / "Library/Application Support/Code/User/settings.json"
+        live.parent.mkdir(parents=True)
+        live.symlink_to(tracked)
+
+        result = self.invoke("vscode", "push")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(live.is_symlink())
+        self.assertEqual(tracked.read_text(encoding="utf-8"), original)
+        self.assertEqual(self.backups("settings.json"), [])
+
+    def test_backups_are_refused_under_any_git_worktree_ancestor(self):
+        tracked = self.dotfiles / "vscode/code/settings.json"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text('{"editor.fontSize": 13}\n', encoding="utf-8")
+        worktree = self.base / "nested-worktree"
+        worktree.mkdir()
+        (worktree / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+        home = worktree / "home"
+        home.mkdir()
+        live = home / "Library/Application Support/Code/User/settings.json"
+        live.parent.mkdir(parents=True)
+        original = '{"editor.fontSize": 11}\n'
+        live.write_text(original, encoding="utf-8")
+
+        result = self.invoke("vscode", "push", {"HOME": str(home)})
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(live.read_text(encoding="utf-8"), original)
+        self.assertFalse((home / ".cache/agent-config").exists())
+
+
+    @unittest.skipUnless(shutil.which("yq"), "Mike Farah yq is installed by the dependency stage")
+    def test_omp_push_preserves_addressable_external_config_symlink(self):
+        tracked = self.dotfiles / "omp/.config/omp/portable.yml"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text("theme:\n  dark: dark-github\n", encoding="utf-8")
+        live = self.home / ".omp/agent/config.yml"
+        live.parent.mkdir(parents=True)
+        target = self.base / "external/config.yml"
+        target.parent.mkdir()
+        original = "theme:\n  dark: dark-catppuccin\n"
+        target.write_text(original, encoding="utf-8")
+        live.symlink_to(target)
+        self.install_fake_omp()
+
+        result = self.invoke("omp", "push")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(live.is_symlink())
+        merged = json.loads(subprocess.run(
+            [shutil.which("yq"), "-o=json", ".", str(target)], check=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ).stdout)
+        self.assertEqual(merged["theme"]["dark"], "dark-github")
+        self.assertIn(original.encode("utf-8"), [backup.read_bytes() for backup in self.backups("config.yml")])
+
+    @unittest.skipUnless(shutil.which("yq"), "Mike Farah yq is installed by the dependency stage")
+    def test_omp_push_refuses_unaddressable_external_config_symlink(self):
+        tracked = self.dotfiles / "omp/.config/omp/portable.yml"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text("theme:\n  dark: dark-github\n", encoding="utf-8")
+        live = self.home / ".omp/agent/config.yml"
+        live.parent.mkdir(parents=True)
+        target = self.base / "external/preferences.yml"
+        target.parent.mkdir()
+        original = "theme:\n  dark: dark-catppuccin\n"
+        target.write_text(original, encoding="utf-8")
+        live.symlink_to(target)
+        self.install_fake_omp()
+
+        result = self.invoke("omp", "push")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(live.is_symlink())
+        self.assertEqual(target.read_text(encoding="utf-8"), original)
+        self.assertEqual(self.backups("config.yml"), [])
+
+    @unittest.skipUnless(shutil.which("yq"), "Mike Farah yq is installed by the dependency stage")
+    def test_omp_partial_failure_rolls_back_only_unchanged_owned_keys(self):
+        tracked = self.dotfiles / "omp/.config/omp/portable.yml"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text(
+            "theme:\n  dark: dark-github\n  light: light\nhideThinkingBlock: true\n"
+            "speech:\n  enabled: false\n",
+            encoding="utf-8",
+        )
+        live = self.home / ".omp/agent/config.yml"
+        live.parent.mkdir(parents=True)
+        original = (
+            "theme:\n  dark: dark-catppuccin\n  light: light-catppuccin\n"
+            "  customAccent: berry\nspeech:\n  enabled: true\n"
+        )
+        live.write_text(original, encoding="utf-8")
+        self.install_fake_omp(fail_key="speech.enabled", concurrent_edit=True)
+
+        result = self.invoke("omp", "push")
+
+        self.assertNotEqual(result.returncode, 0)
+        merged = json.loads(subprocess.run(
+            [shutil.which("yq"), "-o=json", ".", str(live)], check=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ).stdout)
+        self.assertEqual(merged["theme"]["dark"], "concurrent-choice")
+        self.assertEqual(merged["theme"]["light"], "light-catppuccin")
+        self.assertNotIn("hideThinkingBlock", merged)
+        self.assertEqual(merged["theme"]["customAccent"], "berry")
+        self.assertTrue(merged["speech"]["enabled"])
+        self.assertTrue(merged["externalEdit"])
+        self.assertEqual(stat.S_IMODE(live.stat().st_mode), 0o600)
+        backups = self.backups("config.yml")
+        self.assertTrue(any(backup.read_text(encoding="utf-8") == original for backup in backups))
+        self.assertTrue(all(stat.S_IMODE(backup.stat().st_mode) == 0o600 for backup in backups))
+
+    @unittest.skipUnless(shutil.which("yq"), "Mike Farah yq is installed by the dependency stage")
+    def test_omp_pull_rejects_concurrent_portable_edit_at_commit(self):
+        tracked = self.dotfiles / "omp/.config/omp/portable.yml"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text("previous: value\n", encoding="utf-8")
+        live = self.home / ".omp/agent/config.yml"
+        live.parent.mkdir(parents=True)
+        live.write_text("theme:\n  dark: dark-github\n", encoding="utf-8")
+        concurrent = "concurrent: true\n"
+
+        result = self.invoke("omp", "pull", self.renamex_interceptor(tracked, "race", concurrent))
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(tracked.read_text(encoding="utf-8"), concurrent)
+        self.assertEqual(self.backups("portable.yml"), [])
+
+    @unittest.skipUnless(shutil.which("yq"), "Mike Farah yq is installed by the dependency stage")
+    def test_omp_push_rejects_concurrent_change_to_tracked_key(self):
+        tracked = self.dotfiles / "omp/.config/omp/portable.yml"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text("theme:\n  dark: dark-github\n", encoding="utf-8")
+        live = self.home / ".omp/agent/config.yml"
+        live.parent.mkdir(parents=True)
+        live.write_text("theme:\n  dark: dark-catppuccin\n", encoding="utf-8")
+        concurrent = "theme:\n  dark: concurrent-choice\n"
+        self.install_fake_omp()
+        self.install_yq_race(live, concurrent, trigger=2)
+
+        result = self.invoke("omp", "push")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(live.read_text(encoding="utf-8"), concurrent)
+        self.assertEqual(self.backups("config.yml"), [])
+
+
+    @unittest.skipUnless(shutil.which("yq"), "Mike Farah yq is installed by the dependency stage")
+    def test_omp_push_rejects_concurrent_portable_source_edit(self):
+        tracked = self.dotfiles / "omp/.config/omp/portable.yml"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text("theme:\n  dark: dark-github\n", encoding="utf-8")
+        live = self.home / ".omp/agent/config.yml"
+        live.parent.mkdir(parents=True)
+        original_live = "theme:\n  dark: dark-catppuccin\n"
+        live.write_text(original_live, encoding="utf-8")
+        concurrent = "theme:\n  dark: dark-github\nspeech:\n  enabled: false\n"
+        self.install_fake_omp()
+        self.install_yq_race(tracked, concurrent, trigger=1)
+
+        result = self.invoke("omp", "push")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(tracked.read_text(encoding="utf-8"), concurrent)
+        self.assertEqual(live.read_text(encoding="utf-8"), original_live)
+        self.assertEqual(self.backups("config.yml"), [])
+
+    @unittest.skipUnless(shutil.which("yq"), "Mike Farah yq is installed by the dependency stage")
+    def test_omp_push_preserves_unrelated_live_edit_before_per_key_save(self):
+        tracked = self.dotfiles / "omp/.config/omp/portable.yml"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text("theme:\n  dark: dark-github\n", encoding="utf-8")
+        live = self.home / ".omp/agent/config.yml"
+        live.parent.mkdir(parents=True)
+        original = "theme:\n  dark: dark-catppuccin\nproviders:\n  local:\n    endpoint: original\n"
+        live.write_text(original, encoding="utf-8")
+        concurrent = original + "externalEdit: preserved\n"
+        self.install_fake_omp()
+        self.install_yq_race(live, concurrent, trigger=2)
+
+        result = self.invoke("omp", "push")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stat.S_IMODE(live.stat().st_mode), 0o600)
+        merged = json.loads(subprocess.run(
+            [shutil.which("yq"), "-o=json", ".", str(live)], check=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ).stdout)
+        self.assertEqual(merged["theme"]["dark"], "dark-github")
+        self.assertEqual(merged["providers"]["local"]["endpoint"], "original")
+        self.assertEqual(merged["externalEdit"], "preserved")
+        backups = self.backups("config.yml")
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), concurrent.encode("utf-8"))
 
     @unittest.skipUnless(shutil.which("yq"), "Mike Farah yq is installed by the dependency stage")
     def test_omp_pull_exports_only_typed_personal_preferences(self):
         tracked = self.dotfiles / "omp/.config/omp/portable.yml"
         tracked.parent.mkdir(parents=True)
         tracked.write_text("previous: value\n", encoding="utf-8")
+        previous = tracked.read_bytes()
         live = self.home / ".omp/agent/config.yml"
         live.parent.mkdir(parents=True)
         live.write_text(
@@ -109,6 +543,12 @@ class PreferenceSyncTests(unittest.TestCase):
         result = self.invoke("omp", "pull")
 
         self.assertEqual(result.returncode, 0, result.stderr)
+        backups = self.backups("portable.yml")
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), previous)
+        self.assertEqual(stat.S_IMODE(backups[0].stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(backups[0].parent.stat().st_mode), 0o700)
+        self.assertEqual(list(tracked.parent.glob("portable.yml.bak-before-agent-config.*")), [])
         exported = json.loads(subprocess.run(
             ["yq", "-o=json", ".", str(tracked)], check=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -125,19 +565,29 @@ class PreferenceSyncTests(unittest.TestCase):
     def test_omp_push_merges_allowlisted_values_and_preserves_other_live_fields(self):
         tracked = self.dotfiles / "omp/.config/omp/portable.yml"
         tracked.parent.mkdir(parents=True)
-        tracked.write_text("theme:\n  dark: dark-github\nspeech:\n  enabled: false\n", encoding="utf-8")
+        tracked.write_text(
+            "theme:\n  dark: dark-github\n"
+            "speech:\n  enabled: false\n"
+            "statusLine:\n  leftSegments:\n    - pi\n    - model\n",
+            encoding="utf-8",
+        )
         live = self.home / ".omp/agent/config.yml"
         live.parent.mkdir(parents=True)
         live.write_text(
             "theme:\n  dark: dark-catppuccin\n  customAccent: berry\n"
             "speech:\n  enabled: true\n  language: en\n"
+            "statusLine:\n  leftSegments:\n    - path\n"
             "providers:\n  local:\n    endpoint: https://example.invalid\n",
             encoding="utf-8",
         )
+        original = live.read_bytes()
 
+        self.install_fake_omp()
         result = self.invoke("omp", "push")
 
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(live.is_file())
+        self.assertEqual(stat.S_IMODE(live.stat().st_mode), 0o600)
         merged = json.loads(subprocess.run(
             ["yq", "-o=json", ".", str(live)], check=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -147,7 +597,13 @@ class PreferenceSyncTests(unittest.TestCase):
         self.assertFalse(merged["speech"]["enabled"])
         self.assertEqual(merged["speech"]["language"], "en")
         self.assertEqual(merged["providers"]["local"]["endpoint"], "https://example.invalid")
-        self.assertTrue(list(live.parent.glob("config.yml.bak-before-agent-config.*")))
+        self.assertEqual(merged["statusLine"]["leftSegments"], ["pi", "model"])
+        backups = self.backups("config.yml")
+        self.assertTrue(backups)
+        self.assertIn(original, [backup.read_bytes() for backup in backups])
+        self.assertTrue(all(stat.S_IMODE(backup.stat().st_mode) == 0o600 for backup in backups))
+        self.assertTrue(all(backup.parent == self.home / ".cache/agent-config" for backup in backups))
+        self.assertEqual(list(live.parent.glob("config.yml.bak-before-agent-config.*")), [])
 
 if __name__ == "__main__":
     unittest.main()

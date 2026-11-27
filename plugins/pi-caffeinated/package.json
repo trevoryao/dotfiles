@@ -1,0 +1,13 @@
+{
+  "name": "pi-caffeinated",
+  "version": "0.1.2-omp.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "OMP-compatible pi-caffeinated v0.1.2",
+  "pi": {
+    "extensions": [
+      "./caffeinate.ts"
+    ]
+  }
+}
