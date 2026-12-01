@@ -32,6 +32,8 @@ The personal `ssh/` package owns `~/.ssh/personal.conf`, containing generic defa
 
 Personal OMP rules are linked individually from `omp/.omp/agent/rules/`. The documentation-change rule is always applied, has no trigger condition or path scope, and covers all documentation. OMP backups and their existing LaunchAgent also belong to `omp/`; archives remain private under `~/.omp/backups/config/`. Stow links the job declaration without loading or unloading it.
 
+The always-on commit-completion rule grants standing approval to commit and push requested repository changes unless the user explicitly asks for review first or restricts committing or pushing. Completion requires focused checks, a successful push, and confirmation that the live remote branch matches local HEAD; unrelated user changes remain untouched.
+
 ## Apply portable preferences
 
 Preference files are not Stow links to live application settings. Apply only when requested:
@@ -78,7 +80,7 @@ omp plugin link "$PWD/plugins/omp-iterm-fork"
 bun add --cwd "$HOME/.omp/plugins" --ignore-scripts --lockfile-only "$PWD/plugins/omp-iterm-fork"
 ```
 
-In native iTerm2, `/fork` and `/fork pane` open a pane below the current session; set the plugin's `paneDirection` to `beside` in `/settings` for a side-by-side split. `/fork tab` opens a new tab. The parent stays open; the child inherits its saved history, current model, thinking level, and working directory. Remote sessions and terminal multiplexers retain OMP's built-in behavior.
+In native iTerm2, `/fork` and `/fork pane` open a pane below the current session; set the plugin's `paneDirection` to `beside` in `/settings` for a side-by-side split. `/fork tab` opens a new tab; `/fork here` forks in the current pane instead. For new panes and tabs, the parent stays open and the child inherits its saved history, current model, thinking level, and working directory. Remote sessions and terminal multiplexers retain OMP's built-in behavior.
 
 Verify with the native OMP executable; the smoke option creates and cleans up a separate iTerm2 test window without calling a model:
 
