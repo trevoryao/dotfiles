@@ -1,5 +1,5 @@
 // Run on macOS with OMP, not Bun; no model call is made.
-// omp --print --trusted-extension "$PWD/tests/background-awake.test.ts" --no-skills --no-rules --no-context-files --no-lsp --no-title --tools '' check
+// omp --print --extension "$PWD/tests/background-awake.test.ts" --no-skills --no-rules --no-context-files --no-lsp --no-title --tools '' check
 // Real timers exercise the host-managed scheduler against macOS power assertions;
 // fake timers would bypass the lifecycle/OS boundary this integration check protects.
 import assert from "node:assert/strict";

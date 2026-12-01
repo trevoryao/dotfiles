@@ -1,5 +1,5 @@
 // Run with OMP, not Bun: these checks exercise the installed host's session API.
-// omp --print --trusted-extension "$PWD/tests/iterm-fork.test.ts" --no-skills --no-rules --no-context-files --no-lsp --no-title --tools '' check
+// omp --print --extension "$PWD/tests/iterm-fork.test.ts" --no-skills --no-rules --no-context-files --no-lsp --no-title --tools '' check
 // Set ITERM_FORK_SMOKE=1 to also create and clean up a real iTerm2 test window.
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, watch, writeFile } from "node:fs/promises";
