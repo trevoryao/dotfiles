@@ -104,7 +104,7 @@ python3 -m unittest discover -s tests -v
 | `vim/` | `~/.vimrc` | Indentation and display preferences |
 | `gh/` | `~/.config/gh/config.yml` | Non-auth GitHub CLI preferences |
 | `shell/` | `~/bin/agent-config` | Typed preference projection tool |
-| `omp/` | `~/.config/omp/portable.yml`, `~/.omp/agent/rules/`, `~/.omp/backup-config.sh`, `~/Library/LaunchAgents/com.trevor.omp-config-backup.plist` | Portable preferences, personal rules, and private local backup automation; live application settings remain separate |
+| `omp/` | `~/.config/omp/portable.yml`, `~/.omp/agent/extensions/`, `~/.omp/agent/rules/`, `~/.omp/backup-config.sh`, `~/Library/LaunchAgents/com.trevor.omp-config-backup.plist` | Portable preferences, native iTerm2 fork placement, personal rules, and private local backup automation; live application settings remain separate |
 | `ssh/` | `~/.ssh/personal.conf` | Personal SSH settings included by the local writable root; no keys or generated host fragments |
 | `vscode/` | Managed by `agent-config` | Code and Cursor allowlisted JSON settings |
 

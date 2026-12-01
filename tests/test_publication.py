@@ -95,6 +95,7 @@ class PublicationGuardTests(unittest.TestCase):
         for number, path in enumerate((
             "omp/.omp/sessions/session.json",
             "omp/.omp/agent/rules/work-secrets.md",
+            "omp/.omp/agent/extensions/private-extension.ts",
             "ssh/.ssh/id_ed25519",
             "ssh/.ssh/config",
             "work/profile.zsh",
@@ -117,6 +118,7 @@ class PublicationGuardTests(unittest.TestCase):
         for path in (
             "omp/.config/omp/portable.yml",
             "omp/.omp/backup-config.sh",
+            "omp/.omp/agent/extensions/iterm-fork.ts",
             "omp/.omp/agent/rules/no-incidental-architecture-doc-updates.md",
             "ssh/.ssh/personal.conf",
         ):
