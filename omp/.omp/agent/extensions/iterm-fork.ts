@@ -71,13 +71,13 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 export default function itermFork(pi: ExtensionAPI) {
   pi.on("input", async (event, ctx) => {
-    const match = /^\/fork\s+(pane|tab|window)\s*$/.exec(event.text);
+    const match = /^\/fork\s+(pane|tab)\s*$/.exec(event.text);
     if (!match || event.source !== "interactive" || ctx.mode !== "tui" ||
         process.platform !== "darwin" || process.env.TERM_PROGRAM !== "iTerm.app" ||
-        !process.env.ITERM_SESSION_ID) return { action: "continue" };
+        !process.env.ITERM_SESSION_ID) return;
 
     // Leave OMP's existing multiplexer and remote-terminal behavior alone.
-    if (classifyMultiplexer(process.env) || isSsh(process.env)) return { action: "continue" };
+    if (classifyMultiplexer(process.env) || isSsh(process.env)) return;
 
     try {
       if (!ctx.isIdle() || ctx.hasPendingMessages()) {
@@ -150,7 +150,7 @@ export default function itermFork(pi: ExtensionAPI) {
       const shell = `cd -- ${quote(ctx.sessionManager.getCwd())} && exec ${command.map(quote).join(" ")}`;
       // iTerm's command tokenizer rejects nested POSIX quote escapes; transport opaque bytes instead.
       const payload = Buffer.from(shell).toString("base64");
-      const placement = match[1] === "pane" ? "pane" : "tab";
+      const placement = match[1];
       const result = await pi.exec("/usr/bin/osascript", [
         "-e", script, process.env.ITERM_SESSION_ID.split(":").at(-1)!, placement,
         `/bin/sh -c 'exec /bin/sh -c "$(printf %s ${payload} | /usr/bin/base64 -D)"'`,
@@ -162,6 +162,6 @@ export default function itermFork(pi: ExtensionAPI) {
     } catch (error) {
       ctx.ui.notify(`Could not open iTerm2 fork: ${error instanceof Error ? error.message : String(error)}`, "error");
     }
-    return { action: "handled" };
+    return { handled: true };
   });
 }
