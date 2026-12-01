@@ -62,6 +62,8 @@ The `claude/` package owns personal `~/.claude/CLAUDE.md` and the existing manua
 
 `nvm/` and `rbenv/` preserve the selected default versions; they do not install the version managers or language runtimes. `gnupg/` owns only `gpg-agent.conf` and `common.conf`, never keys, trust databases, sockets, or credentials. The installer creates a new `~/.gnupg` with mode `0700`; pinentry is installed by `deps`. The existing GPG cache policy remains **34,560,000 seconds (400 days)**; this migration does not change it.
 
+`~/.nvm/alias/default` and `~/.rbenv/version` are deliberate tracked exceptions to the local-loader policy. Commands such as `nvm alias default ...` and `rbenv global ...` can write through their symlinks and dirty this checkout. Treat those changes as edits to the managed runtime defaults: review, commit, and push them when intentional; they are not isolated machine-local overrides.
+
 
 ## Caffeinate plugin
 
