@@ -6,7 +6,7 @@
  * Press Escape to stop caffeinating.
  */
 
-import { ansiSpans, type ExtensionAPI, type Theme } from "@oh-my-pi/pi-coding-agent";
+import { type ExtensionAPI, type Theme } from "@oh-my-pi/pi-coding-agent";
 import { jsx, read, signal } from "@oh-my-pi/pi-tui";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -272,7 +272,8 @@ class CaffeinateComponent {
       dim(`╰${hBar}╯`),
     ];
 
-    this.cachedLines = lines.map((line) => padVisible(line, width));
+    const left = " ".repeat(Math.max(0, Math.floor((width - innerWidth - 2) / 2)));
+    this.cachedLines = lines.map((line) => padVisible(left + line, width));
     this.cachedWidth = width;
     this.cachedFrame = this.frame;
     return this.cachedLines;
@@ -494,16 +495,17 @@ export default function (pi: ExtensionAPI) {
               if (key.id === "escape" || keybindings.matches(key, "app.interrupt")) done();
               return true;
             },
-            children: jsx("text", {
-              spans: () => {
+            children: jsx("canvas", {
+              paint: (width: number) => {
                 read(tick);
-                return ansiSpans(component.render(Math.max(4, (process.stdout.columns ?? 80) - 4)).join("\n"));
+                return component.render(width);
               },
             }),
           });
         },
         {
           overlay: true,
+          fullscreen: true,
         },
       ).finally(() => {
         disposeComponent();
