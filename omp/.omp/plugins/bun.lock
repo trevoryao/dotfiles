@@ -1,0 +1,30 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "omp-plugins",
+      "dependencies": {
+        "@dietrichgebert/ponytail": "github:DietrichGebert/ponytail#356918e",
+        "omp-iterm-fork": "file:../../dotfiles/plugins/omp-iterm-fork",
+        "pi-caffeinated": "file:../../dotfiles/plugins/pi-caffeinated",
+      },
+    },
+  },
+  "packages": {
+    "@dietrichgebert/ponytail": [
+      "@dietrichgebert/ponytail@github:DietrichGebert/ponytail#356918e",
+      {},
+      "DietrichGebert-ponytail-356918e",
+      "sha512-gGcKy8WIshnkpdIQX6MFrU1o+SGZ7BmT6AUjruYbhuFzz9RdM7POJZZpKxv9Tv4suupF5ltfWW82y3epPy6lzA=="
+    ],
+    "omp-iterm-fork": [
+      "omp-iterm-fork@file:../../dotfiles/plugins/omp-iterm-fork",
+      {}
+    ],
+    "pi-caffeinated": [
+      "pi-caffeinated@file:../../dotfiles/plugins/pi-caffeinated",
+      {}
+    ],
+  }
+}

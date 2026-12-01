@@ -1,0 +1,9 @@
+{
+  "name": "omp-plugins",
+  "private": true,
+  "dependencies": {
+    "@dietrichgebert/ponytail": "github:DietrichGebert/ponytail#356918e",
+    "omp-iterm-fork": "file:../../dotfiles/plugins/omp-iterm-fork",
+    "pi-caffeinated": "file:../../dotfiles/plugins/pi-caffeinated"
+  }
+}

@@ -27,9 +27,49 @@ display:
   shimmer: classic
   cacheMissMarker: true
   showTokenUsage: false
+  showTurnTime: false
 composer:
   shape: borderless
+memory:
+  backend: mnemopi
+mnemopi:
+  scoping: per-project-tagged
+  enhancedRecall: true
+  polyphonicRecall: true
+magicKeywords:
+  enabled: true
+spelling:
+  autocomplete: "off"
+edit:
+  autoRepair:
+    enabled: true
+  blackbox:
+    enabled: true
+lsp:
+  formatOnWrite: true
+worktree:
+  base: "~/grafts"
+commands:
+  enableClaudeUser: false
+  enableClaudeProject: false
+startup:
+  setupWizard: false
+  checkUpdate: false
+browser:
+  headless: true
+advisor:
+  enabled: true
+error:
+  notify: "on"
+terminal:
+  showProgress: true
+skills:
+  enableClaudeUser: true
+  enableCodexUser: true
 stt:
   enabled: true
+  language: ""
+python:
+  interpreter: /opt/homebrew/bin/python3
 speech:
   enabled: false

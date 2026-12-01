@@ -5,12 +5,14 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
   cat <<'HELP'
-Usage: ./install.sh [all|deps|link|preferences TARGET ACTION]
+Usage: ./install.sh [all|deps|link|agents|preferences TARGET ACTION]
   all                    Install dependencies, then create links; no preference writes.
   deps                   Install Homebrew packages and shell plugins (network access).
   link                   Create Stow links only; no downloads or preference writes.
+  agents                 Install selected OMP plugins (requires link, bun, omp; network).
   preferences TARGET ACTION
-                         TARGET: omp, vscode, cursor; ACTION: pull, diff, push.
+                         TARGET: omp, vscode, cursor, vscode-keybindings,
+                                 cursor-keybindings, iterm2; ACTION: pull, diff, push.
 HELP
 }
 
@@ -54,7 +56,8 @@ link_packages() {
     return 1
   }
   local failed=0 package
-  for package in zsh git vim gh shell omp ssh; do
+  mkdir -p -m 700 "$HOME/.gnupg"
+  for package in zsh git vim gh shell omp ssh claude pi ponytail nvm rbenv gnupg iterm2; do
     if ! (cd -- "$ROOT" && stow --no-folding --target="$HOME" "$package"); then
       printf 'Stow could not link %s; resolve conflicts and retry.\n' "$package" >&2
       failed=1
@@ -125,10 +128,14 @@ case "$mode" in
       link) link_packages ;;
     esac
     ;;
+  agents)
+    [[ $# -eq 1 ]] || { usage >&2; exit 2; }
+    "$ROOT/scripts/install-omp-plugins.sh"
+    ;;
   preferences)
     [[ $# -eq 3 ]] || { usage >&2; exit 2; }
     case "$2:$3" in
-      omp:pull|omp:diff|omp:push|vscode:pull|vscode:diff|vscode:push|cursor:pull|cursor:diff|cursor:push)
+      omp:pull|omp:diff|omp:push|vscode:pull|vscode:diff|vscode:push|cursor:pull|cursor:diff|cursor:push|vscode-keybindings:pull|vscode-keybindings:diff|vscode-keybindings:push|cursor-keybindings:pull|cursor-keybindings:diff|cursor-keybindings:push|iterm2:pull|iterm2:diff|iterm2:push)
         "$ROOT/shell/bin/agent-config" "$2" "$3"
         ;;
       *) usage >&2; exit 2 ;;

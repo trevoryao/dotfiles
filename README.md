@@ -1,6 +1,6 @@
 # Personal dotfiles
 
-Portable shell, Git, Vim, GitHub CLI, OMP, and editor preferences managed with GNU Stow. Application-written files are not linked wholesale; only reviewed preferences are projected into live agent and editor settings.
+Personal shell, Git, Vim, GitHub CLI, agent instructions, runtime choices, and portable application preferences managed with GNU Stow. Mixed application-written files are not linked wholesale; only reviewed preferences are projected into live settings.
 
 ## Install and link
 
@@ -30,7 +30,7 @@ Generic Git behavior is tracked in `git/.config/git/personal.inc`. The program-w
 
 The personal `ssh/` package owns `~/.ssh/personal.conf`, containing generic defaults and GitHub settings. The shared `~/.ssh/config` remains a local regular-file loader so external setup tools cannot write through it into this repository. Fresh installs create the loader; existing roots are preserved. Optional work includes are linked individually from the private checkout; generated development-tool and VM fragments remain app-owned.
 
-Personal OMP rules are linked individually from `omp/.omp/agent/rules/`. The documentation-change rule is always applied, has no trigger condition or path scope, and covers all documentation. OMP backups and their existing LaunchAgent also belong to `omp/`; archives remain private under `~/.omp/backups/config/`. Stow links the job declaration without loading or unloading it.
+Personal OMP instructions at `~/.omp/agent/RULES.md` and rules under `~/.omp/agent/rules/` are linked individually. The documentation-change rule is always applied, has no trigger condition or path scope, and covers all documentation. OMP backups and their existing LaunchAgent also belong to `omp/`; archives remain private under `~/.omp/backups/config/`. Stow links the job declaration without loading or unloading it.
 
 The always-on commit-completion rule grants standing approval to commit and push requested repository changes unless the user explicitly asks for review first or restricts committing or pushing. Completion requires focused checks, a successful push, and confirmation that the live remote branch matches local HEAD; unrelated user changes remain untouched.
 
@@ -44,7 +44,11 @@ Preference files are not Stow links to live application settings. Apply only whe
 ./install.sh preferences cursor push
 ```
 
-The `omp`, `vscode`, and `cursor` targets support `pull`, `diff`, and `push`. `pull` projects only typed, allowlisted fields. `push` preserves unrelated live keys; OMP updates use native `omp config set` operations rather than replacing the whole configuration. OMP conversion uses Mike Farah `yq`. Editor JSONC comments and formatting are removed on push, while unowned values are retained.
+The `omp`, `vscode`, `cursor`, `vscode-keybindings`, `cursor-keybindings`, and `iterm2` targets support `pull`, `diff`, and `push`. `pull` projects only reviewed, typed fields. `push` preserves unrelated live settings; OMP updates use native `omp config set` operations rather than replacing the whole configuration. OMP conversion uses Mike Farah `yq`. Editor JSONC comments and formatting are removed on push, while unowned settings are retained. The separate keybinding targets own the selected user keybinding arrays.
+
+The OMP projection includes the selected memory backend/scoping, command and skill discovery, edit/LSP behavior, and dictation language; an empty `stt.language` preserves automatic detection. Provider definitions and model routing are not public preferences.
+
+The `iterm2` target reads the active native defaults domain, not a potentially stale disk plist. Its snapshot contains selected default-profile appearance/scrollback and global preferences, not profile GUIDs, names, history, or session state. Initialize iTerm2 once on a fresh host, then quit it before `push`; the command refuses while iTerm2 is running and imports the full merged native domain while retaining unrelated values.
 
 Synchronization checks input snapshots and serializes its own writers. Originals and conflict recovery copies stay outside Git worktrees under `~/.cache/agent-config/`, with directory mode `0700` and file mode `0600`. Live settings resolving into the portable repository are rejected; external live symlink targets remain separate from their links. Updates to existing editor and portable preference files use atomic exchange to preserve displaced content on conflicts.
 
@@ -52,18 +56,24 @@ OMP updates are per-key, not a globally atomic batch. A failed batch attempts to
 
 Unknown live values are ignored. Unknown or invalid tracked values fail before a live write. Extend the allowlist only when a specific preference is reviewed for portable use.
 
+## Agent instructions and local defaults
+
+The `claude/` package owns personal `~/.claude/CLAUDE.md` and the existing manual cleanup script. Linking does not run cleanup. The `pi/` package preserves the legacy Sophie prompt as source without enabling a Pi runtime. `ponytail/` preserves the `lite` default.
+
+`nvm/` and `rbenv/` preserve the selected default versions; they do not install the version managers or language runtimes. `gnupg/` owns only `gpg-agent.conf` and `common.conf`, never keys, trust databases, sockets, or credentials. The installer creates a new `~/.gnupg` with mode `0700`; pinentry is installed by `deps`. The existing GPG cache policy remains **34,560,000 seconds (400 days)**; this migration does not change it.
+
+
 ## Caffeinate plugin
 
 `plugins/pi-caffeinated/` vendors the MIT-licensed `pi-caffeinated` v0.1.2 with OMP compatibility changes: SDK namespaces, `Bun.stringWidth`, and a native modal host using `onKey`. The original modal artwork is retained; completion or cancellation of the custom view stops its animation and keep-awake process in `finally`. Escape uses canonical OMP key events rather than raw terminal bytes.
 
-From this checkout, link the compatible local package, then start a new OMP session:
+After `link`, install the selected OMP plugins and start a new OMP session:
 
 ```bash
-omp plugin link "$PWD/plugins/pi-caffeinated"
-bun add --cwd "$HOME/.omp/plugins" --ignore-scripts --lockfile-only "$PWD/plugins/pi-caffeinated"
+./install.sh agents
 ```
 
-The first command links the live package; the second records its local source in the dependency manifest and lockfile so reinstalling does not restore the broken npm release. Only `pi-caffeinated` is replaced; OMP versions, models, roles, and other plugins are unchanged. `/caffeinate` opens the keep-awake modal; Escape stops it. The upstream MIT license is retained beside the vendored source.
+`omp/.omp/plugins/package.json` and `bun.lock` own the plugin selection: Ponytail is pinned to commit `356918e`, and both local plugins use their tracked source paths. The explicit `agents` stage runs a frozen Bun install with lifecycle scripts disabled, then registers both local plugins through OMP. It requires Bun and OMP; `link` never installs plugins. OMP versions, model roles, and routing remain unchanged. `/caffeinate` opens the keep-awake modal; Escape stops it. The upstream MIT license remains beside the vendored source.
 
 On macOS with OMP configured and the package linked, verify native completion, modal rendering, and Escape cleanup without calling a model:
 
@@ -73,12 +83,7 @@ python3 plugins/pi-caffeinated/smoke.py
 
 ## Fork into native iTerm2 panes and tabs
 
-On macOS, link the local plugin and record its source for reinstalls, then start a new OMP session:
-
-```bash
-omp plugin link "$PWD/plugins/omp-iterm-fork"
-bun add --cwd "$HOME/.omp/plugins" --ignore-scripts --lockfile-only "$PWD/plugins/omp-iterm-fork"
-```
+The explicit `agents` stage above also installs and registers `omp-iterm-fork`. Start a new OMP session after installing.
 
 In native iTerm2, `/fork` and `/fork pane` open a pane below the current session; set the plugin's `paneDirection` to `beside` in `/settings` for a side-by-side split. `/fork tab` opens a new tab; `/fork here` forks in the current pane instead. For new panes and tabs, the parent stays open and the child inherits its saved history, current model, thinking level, and working directory. Remote sessions and terminal multiplexers retain OMP's built-in behavior.
 
@@ -131,9 +136,15 @@ python3 -m unittest discover -s tests -v
 | `vim/` | `~/.vimrc` | Indentation and display preferences |
 | `gh/` | `~/.config/gh/config.yml` | Non-auth GitHub CLI preferences |
 | `shell/` | `~/bin/agent-config` | Typed preference projection tool |
-| `omp/` | `~/.config/omp/portable.yml`, `~/.omp/agent/extensions/`, `~/.omp/agent/rules/`, `~/.omp/backup-config.sh`, `~/Library/LaunchAgents/com.trevor.omp-config-backup.plist` | Portable preferences, personal rules, and private local backup automation; live application settings remain separate |
+| `omp/` | `~/.config/omp/portable.yml`, `~/.omp/agent/RULES.md`, `~/.omp/agent/extensions/`, `~/.omp/agent/rules/`, `~/.omp/backup-config.sh`, `~/Library/LaunchAgents/com.trevor.omp-config-backup.plist` | Portable preferences, personal instructions/rules, and private local backup automation; live application settings remain separate |
 | `ssh/` | `~/.ssh/personal.conf` | Personal SSH settings included by the local writable root; no keys or generated host fragments |
-| `vscode/` | Managed by `agent-config` | Code and Cursor allowlisted JSON settings |
+| `vscode/` | Managed by `agent-config` | Reviewed Code and Cursor settings and user keybindings |
+| `iterm2/` | `~/.config/iterm2/portable.plist` | Selected portable iTerm2 preferences; not the mixed live plist |
+| `claude/` | `~/.claude/CLAUDE.md`, `~/.claude/cleanup.sh` | Personal instructions and the existing manual cleanup command |
+| `pi/` | `~/.pi/agent/prompts/sophie.md` | Preserved legacy personal prompt |
+| `ponytail/` | `~/.config/ponytail/config.json` | Personal default mode |
+| `nvm/`, `rbenv/` | `~/.nvm/alias/default`, `~/.rbenv/version` | Selected runtime defaults |
+| `gnupg/` | `~/.gnupg/gpg-agent.conf`, `~/.gnupg/common.conf` | Non-key GPG configuration |
 
 The `trevoryao` theme file is preserved unchanged. Its agnoster-derived origin and the MIT notice from Oh My Zsh are documented in `LICENSES/`.
 

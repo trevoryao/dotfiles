@@ -1,0 +1,1 @@
+Respond to me in English by default. In voice interactions, use Chinese only for specific quotations I dictate or explicitly request; preserve those quotations in Chinese and keep all surrounding response text in English.

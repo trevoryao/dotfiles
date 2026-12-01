@@ -7,6 +7,7 @@ import difflib
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -32,8 +33,31 @@ RULES = {
         ("display", "shimmer"): ("choice", ("classic",)),
         ("display", "cacheMissMarker"): bool,
         ("display", "showTokenUsage"): bool,
+        ("display", "showTurnTime"): bool,
         ("composer", "shape"): ("choice", ("borderless",)),
+        ("memory", "backend"): ("choice", ("mnemopi",)),
+        ("mnemopi", "scoping"): ("choice", ("per-project-tagged",)),
+        ("mnemopi", "enhancedRecall"): bool,
+        ("mnemopi", "polyphonicRecall"): bool,
+        ("magicKeywords", "enabled"): bool,
+        ("spelling", "autocomplete"): ("choice", ("off", "on")),
+        ("edit", "autoRepair", "enabled"): bool,
+        ("edit", "blackbox", "enabled"): bool,
+        ("lsp", "formatOnWrite"): bool,
+        ("worktree", "base"): ("choice", ("~/grafts",)),
+        ("commands", "enableClaudeUser"): bool,
+        ("commands", "enableClaudeProject"): bool,
+        ("startup", "setupWizard"): bool,
+        ("startup", "checkUpdate"): bool,
+        ("browser", "headless"): bool,
+        ("advisor", "enabled"): bool,
+        ("error", "notify"): ("choice", ("on", "off")),
+        ("terminal", "showProgress"): bool,
+        ("skills", "enableClaudeUser"): bool,
+        ("skills", "enableCodexUser"): bool,
         ("stt", "enabled"): bool,
+        ("stt", "language"): ("string", 32),
+        ("python", "interpreter"): ("choice", ("/opt/homebrew/bin/python3",)),
         ("speech", "enabled"): bool,
     },
     "vscode": {
@@ -42,10 +66,210 @@ RULES = {
         ("workbench.colorTheme",): ("choice", ("GitHub Dark High Contrast",)),
         ("editor.formatOnSave",): bool,
         ("remote.SSH.connectTimeout",): ("number", 1, 600),
+        ("files.autoSave",): ("choice", ("off", "afterDelay", "onFocusChange", "onWindowChange")),
+        ("files.trimTrailingWhitespace",): bool,
+        ("editor.formatOnType",): bool,
+        ("editor.wordWrap",): ("choice", ("off", "on", "wordWrapColumn", "bounded")),
+        ("editor.wrappingIndent",): ("choice", ("none", "same", "indent", "deepIndent")),
+        ("editor.bracketPairColorization.enabled",): bool,
+        ("window.zoomLevel",): ("number", -5, 5),
+        ("terminal.integrated.fontFamily",): ("choice", ("Menlo for Powerline",)),
+        ("workbench.editor.enablePreview",): bool,
+        ("[scala]", "editor.formatOnPaste"): bool,
+        ("[scala]", "editor.formatOnType"): bool,
+        ("[scala]", "editor.tabSize"): ("number", 1, 8),
+        ("[yaml]", "editor.insertSpaces"): bool,
+        ("[yaml]", "editor.tabSize"): ("number", 1, 8),
+        ("[python]", "editor.defaultFormatter"): ("choice", ("ms-python.black-formatter",)),
+        ("[go]", "editor.formatOnSave"): bool,
+        ("[go]", "editor.insertSpaces"): bool,
+        ("[dockercompose]", "editor.defaultFormatter"): ("choice", ("redhat.vscode-yaml",)),
+        ("[dockercompose]", "editor.insertSpaces"): bool,
+        ("[dockercompose]", "editor.tabSize"): ("number", 1, 8),
+        ("[github-actions-workflow]", "editor.defaultFormatter"): ("choice", ("redhat.vscode-yaml",)),
+        ("[proto3]", "editor.tabSize"): ("number", 1, 8),
+        ("[typescript]", "editor.tabSize"): ("number", 1, 8),
+        ("[typescriptreact]", "editor.tabSize"): ("number", 1, 8),
+
+
+        ('C_Cpp.default.cppStandard',): ("choice", ('c++17',)),
+        ('C_Cpp.errorSquiggles',): ("choice", ('Enabled',)),
+        ('C_Cpp.formatting',): ("choice", ('vcFormat',)),
+        ('C_Cpp.intelliSenseEngineFallback',): ("choice", ('Enabled',)),
+        ('C_Cpp.updateChannel',): ("choice", ('Insiders',)),
+        ('C_Cpp.vcFormat.indent.caseLabels',): bool,
+        ('C_Cpp.vcFormat.indent.gotoLabels',): ("choice", ('leftmostColumn',)),
+        ('C_Cpp.vcFormat.indent.namespaceContents',): bool,
+        ('C_Cpp.vcFormat.indent.preprocessor',): ("choice", ('none',)),
+        ('C_Cpp.vcFormat.indent.preserveComment',): bool,
+        ('C_Cpp.vcFormat.newLine.beforeCatch',): bool,
+        ('C_Cpp.vcFormat.newLine.beforeElse',): bool,
+        ('C_Cpp.vcFormat.newLine.beforeOpenBrace.function',): ("choice", ('sameLine',)),
+        ('C_Cpp.vcFormat.newLine.beforeOpenBrace.namespace',): ("choice", ('sameLine',)),
+        ('C_Cpp.vcFormat.newLine.closeBraceSameLine.emptyFunction',): bool,
+        ('C_Cpp.vcFormat.newLine.closeBraceSameLine.emptyType',): bool,
+        ('C_Cpp.vcFormat.space.beforeConstructorColon',): bool,
+        ('C_Cpp.vcFormat.space.beforeInitializerListOpenBrace',): bool,
+        ('C_Cpp.vcFormat.space.betweenEmptyBraces',): bool,
+        ('C_Cpp.vcFormat.space.pointerReferenceAlignment',): ("choice", ('right',)),
+        ('C_Cpp.vcFormat.space.removeAroundMemberOperators',): bool,
+        ('C_Cpp.vcFormat.space.withinInitializerListBraces',): bool,
+        ('[c]', 'editor.semanticHighlighting.enabled'): bool,
+        ('[c]', 'editor.suggest.insertMode'): ("choice", ('replace',)),
+        ('[c]', 'editor.wordBasedSuggestions'): ("choice", ('off',)),
+        ('[c][cpp]', 'editor.wordBasedSuggestions'): ("choice", ('off',)),
+        ('[cpp]', 'editor.semanticHighlighting.enabled'): bool,
+        ('[cpp]', 'editor.suggest.insertMode'): ("choice", ('replace',)),
+        ('[cpp]', 'editor.wordBasedSuggestions'): ("choice", ('off',)),
+        ('[dockercompose]', 'editor.autoIndent'): ("choice", ('advanced',)),
+        ('[go]', 'editor.codeActionsOnSave', 'source.organizeImports'): ("choice", ('explicit',)),
+        ('[python]', 'diffEditor.ignoreTrimWhitespace'): bool,
+        ('[scala]', 'breadcrumbs.showArrays'): bool,
+        ('[scala]', 'editor.suggestSelection'): ("choice", ('first',)),
+        ('[yaml]', 'editor.autoIndent'): ("choice", ('keep',)),
+        ('[yaml]', 'editor.quickSuggestions', 'comments'): bool,
+        ('[yaml]', 'editor.quickSuggestions', 'other'): bool,
+        ('[yaml]', 'editor.quickSuggestions', 'strings'): bool,
+        ('[yaml]', 'gitlens.codeLens.scopes'): ("list", ('document',)),
+        ('autoDarkMode.lightTheme',): ("choice", ('Atom One Light',)),
+        ('cSpell.allowCompoundWords',): bool,
+        ('cSpell.language',): ("choice", ('en-GB',)),
+        ('chat.disableAIFeatures',): bool,
+        ('chat.editing.alwaysSaveWithGeneratedChanges',): bool,
+        ('cursor.composer.shouldChimeAfterChatFinishes',): bool,
+        ('cursor.cpp.disabledLanguages',): ("list", ('c', 'cpp', 'html', 'markdown', 'plaintext', 'scala', 'scminput', 'tex')),
+        ('cursorBlame.editorDecoration.enabled',): bool,
+        ('cursorpyright.analysis.inlayHints.callArgumentNames',): bool,
+        ('cursorpyright.analysis.inlayHints.callArgumentNamesMatching',): bool,
+        ('cursorpyright.analysis.inlayHints.genericTypes',): bool,
+        ('cursorpyright.analysis.useTypingExtensions',): bool,
+        ('cursorpyright.nodeMaxOldSpaceSize',): ("number", 256, 65536),
+        ('cursorpyright.shouldImportPylanceSettings',): ("choice", ('always',)),
+        ('debug.allowBreakpointsEverywhere',): bool,
+        ('debug.onTaskErrors',): ("choice", ('showErrors',)),
+        ('diffEditor.codeLens',): bool,
+        ('diffEditor.ignoreTrimWhitespace',): bool,
+        ('diffEditor.renderSideBySide',): bool,
+        ('discord.workspaceElapsedTime',): bool,
+        ('editor.indentSize',): ("choice", ('tabSize',)),
+        ('editor.inlineSuggest.enabled',): bool,
+        ('editor.largeFileOptimizations',): bool,
+        ('editor.multiCursorModifier',): ("choice", ('ctrlCmd',)),
+        ('editor.quickSuggestionsDelay',): ("number", 0, 5000),
+        ('editor.suggestSelection',): ("choice", ('first',)),
+        ('editor.tabCompletion',): ("choice", ('on',)),
+        ('editor.wordWrapColumn',): ("number", 1, 1000),
+        ('explorer.confirmDelete',): bool,
+        ('explorer.confirmDragAndDrop',): bool,
+        ('explorer.excludeGitIgnore',): bool,
+        ('extensions.ignoreRecommendations',): bool,
+        ('files.associations', '*.C'): ("choice", ('ucpp',)),
+        ('files.associations', '*.c'): ("choice", ('c',)),
+        ('files.associations', '*.cc'): ("choice", ('cpp',)),
+        ('files.associations', '*.h'): ("choice", ('cpp',)),
+        ('files.associations', '*.js'): ("choice", ('javascriptreact',)),
+        ('files.exclude', '**/*.d'): bool,
+        ('files.exclude', '**/*.o'): bool,
+        ('files.watcherExclude', '**/.ammonite'): bool,
+        ('files.watcherExclude', '**/.bloop'): bool,
+        ('files.watcherExclude', '**/.metals'): bool,
+        ('git.autofetch',): bool,
+        ('git.confirmSync',): bool,
+        ('git.detectWorktrees',): bool,
+        ('git.enableSmartCommit',): bool,
+        ('git.ignoreLegacyWarning',): bool,
+        ('github.branchProtection',): bool,
+        ('github.copilot.editor.enableAutoCompletions',): bool,
+        ('github.copilot.enable', '*'): bool,
+        ('github.copilot.enable', 'c'): bool,
+        ('github.copilot.enable', 'cpp'): bool,
+        ('github.copilot.enable', 'go'): bool,
+        ('github.copilot.enable', 'html'): bool,
+        ('github.copilot.enable', 'json'): bool,
+        ('github.copilot.enable', 'markdown'): bool,
+        ('github.copilot.enable', 'plaintext'): bool,
+        ('github.copilot.enable', 'python'): bool,
+        ('github.copilot.enable', 'scala'): bool,
+        ('github.copilot.enable', 'scminput'): bool,
+        ('github.copilot.enable', 'tex'): bool,
+        ('github.copilot.enable', 'yaml'): bool,
+        ('github.copilot.nextEditSuggestions.enabled',): bool,
+        ('gitlens.advanced.messages', 'suppressLineUncommittedWarning'): bool,
+        ('gitlens.showWelcomeOnInstall',): bool,
+        ('go.formatTool',): ("choice", ('goimports',)),
+        ('go.toolsManagement.autoUpdate',): bool,
+        ('javascript.updateImportsOnFileMove.enabled',): ("choice", ('always',)),
+        ('python.createEnvironment.trigger',): ("choice", ('off',)),
+        ('redhat.telemetry.enabled',): bool,
+        ('remote.SSH.showLoginTerminal',): bool,
+        ('scm.defaultViewMode',): ("choice", ('tree',)),
+        ('scm.repositories.sortOrder',): ("choice", ('path',)),
+        ('search.followSymlinks',): bool,
+        ('security.promptForLocalFileProtocolHandling',): bool,
+        ('security.workspace.trust.untrustedFiles',): ("choice", ('open',)),
+        ('tabnine.experimentalAutoImports',): bool,
+        ('terminal.integrated.defaultLocation',): ("choice", ('editor',)),
+        ('terminal.integrated.defaultProfile.osx',): ("choice", ('zsh',)),
+        ('terminal.integrated.gpuAcceleration',): ("choice", ('on',)),
+        ('terminal.integrated.shellIntegration.enabled',): bool,
+        ('typescript.updateImportsOnFileMove.enabled',): ("choice", ('always',)),
+        ('update.showReleaseNotes',): bool,
+        ('vsintellicode.modify.editor.suggestSelection',): ("choice", ('automaticallyOverrodeDefaultValue',)),
+        ('window.autoDetectColorScheme',): bool,
+        ('window.commandCenter',): bool,
+        ('workbench.activityBar.location',): ("choice", ('top',)),
+        ('workbench.agentsWindowButton.enabled',): bool,
+        ('workbench.editor.centeredLayoutAutoResize',): bool,
+        ('workbench.editorAssociations', '*.ipynb'): ("choice", ('jupyter.notebook.ipynb',)),
+        ('workbench.preferredDarkColorTheme',): ("choice", ('GitHub Dark High Contrast',)),
+        ('workbench.preferredLightColorTheme',): ("choice", ('Atom One Light',)),
+        ('workbench.sideBar.location',): ("choice", ('left',)),
+        ('workbench.startupEditor',): ("choice", ('newUntitledFile',)),
+    },
+    "iterm2": {
+        ("global", "SUEnableAutomaticChecks"): bool,
+        ("global", "HideMenuBarInFullscreen"): bool,
+        ("global", "ShowFullScreenTabBar"): bool,
+        ("profile", "Normal Font"): ("string", 64),
+        ("profile", "Non Ascii Font"): ("string", 64),
+        ("profile", "Use Bold Font"): bool,
+        ("profile", "Use Italic Font"): bool,
+        ("profile", "Use Non-ASCII Font"): bool,
+        ("profile", "Columns"): ("number", 20, 500),
+        ("profile", "Rows"): ("number", 10, 200),
+        ("profile", "Unlimited Scrollback"): bool,
+        ("profile", "Scrollback Lines"): ("number", 1, 1000000),
+        ("profile", "Scrollback in Alternate Screen"): bool,
+        ("profile", "Ambiguous Double Width"): bool,
+        ("profile", "Transparency"): ("number", 0, 1),
+        ("profile", "Option Key Sends"): ("number", 0, 2),
+        ("profile", "Background Color", "Color Space"): ("string", 64),
+        ("profile", "Background Color", "Red Component"): ("number", 0, 1),
+        ("profile", "Background Color", "Green Component"): ("number", 0, 1),
+        ("profile", "Background Color", "Blue Component"): ("number", 0, 1),
+        ("profile", "Background Color", "Alpha Component"): ("number", 0, 1),
+        ("profile", "Foreground Color", "Color Space"): ("string", 64),
+        ("profile", "Foreground Color", "Red Component"): ("number", 0, 1),
+        ("profile", "Foreground Color", "Green Component"): ("number", 0, 1),
+        ("profile", "Foreground Color", "Blue Component"): ("number", 0, 1),
+        ("profile", "Foreground Color", "Alpha Component"): ("number", 0, 1),
     },
 }
 RULES["cursor"] = RULES["vscode"]
 
+KEYBINDING_RULES = {
+    "vscode-keybindings": (
+        {"key": "shift+cmd+r", "command": "-rerunSearchEditorSearch", "when": "inSearchEditor"},
+        {"key": "shift+cmd+r", "command": "workbench.action.debug.start", "when": "debuggersAvailable && debugState == 'inactive'"},
+        {"key": "f5", "command": "-workbench.action.debug.start", "when": "debuggersAvailable && debugState == 'inactive'"},
+    ),
+    "cursor-keybindings": (
+        {"key": "shift+cmd+r", "command": "-rerunSearchEditorSearch", "when": "inSearchEditor"},
+        {"key": "shift+cmd+r", "command": "workbench.action.debug.start", "when": "debuggersAvailable && debugState == 'inactive'"},
+        {"key": "f5", "command": "-workbench.action.debug.start", "when": "debuggersAvailable && debugState == 'inactive'"},
+        {"key": "cmd+i", "command": "composerMode.agent"},
+    ),
+}
 
 def check(value, rule, path):
     if rule is bool:
@@ -54,6 +278,9 @@ def check(value, rule, path):
         valid = type(value) is str and value in rule[1]
     elif rule[0] == "number":
         valid = type(value) in (int, float) and rule[1] <= value <= rule[2]
+    elif rule[0] == "string":
+        valid = (type(value) is str and len(value) <= rule[1] and (not value or value.isprintable())
+                 and "/" not in value and chr(92) not in value)
     else:
         allowed = rule[1]
         valid = (type(value) is list and len(value) <= 16
@@ -63,13 +290,14 @@ def check(value, rule, path):
     return value
 
 
-def selected(document, target, strict=False):
+
+
+def copy_known(document, rules, strict=False):
     if type(document) is not dict:
         raise ValueError("expected a configuration object")
-    rules = RULES[target]
     parents = {path[:length] for path in rules for length in range(1, len(path))}
 
-    def copy_known(source, destination, prefix=()):
+    def visit(source, destination, prefix=()):
         for key, value in source.items():
             path = prefix + (key,)
             if path in rules:
@@ -80,15 +308,52 @@ def selected(document, target, strict=False):
                 if type(value) is not dict:
                     raise ValueError(f"expected an object at {'.'.join(path)}")
                 child = {}
-                copy_known(value, child, path)
+                visit(value, child, path)
                 if child:
                     destination[key] = child
             elif strict:
                 raise ValueError(f"unrecognized tracked preference at {'.'.join(path)}")
 
     result = {}
-    copy_known(document, result)
+    visit(document, result)
     return result
+
+
+def iterm_source(document):
+    if type(document) is not dict:
+        raise ValueError("expected an iTerm preferences object")
+    guid = document.get("Default Bookmark Guid")
+    bookmarks = document.get("New Bookmarks")
+    if type(guid) is not str or type(bookmarks) is not list:
+        raise ValueError("iTerm default profile is unavailable")
+    matches = [profile for profile in bookmarks if type(profile) is dict and profile.get("Guid") == guid]
+    if len(matches) != 1:
+        raise ValueError("iTerm default profile is unavailable")
+    return {"global": document, "profile": matches[0]}
+
+
+def selected_keybindings(document, target, strict=False):
+    if type(document) is not list:
+        raise ValueError("expected a keybinding array")
+    allowed = KEYBINDING_RULES[target]
+    if strict and len(document) > 16:
+        raise ValueError("too many tracked keybindings")
+    result = []
+    for binding in document:
+        if type(binding) is dict and binding in allowed:
+            if binding not in result:
+                result.append(binding)
+        elif strict:
+            raise ValueError("unrecognized tracked keybinding")
+    return result
+
+
+def selected(document, target, strict=False):
+    if target in KEYBINDING_RULES:
+        return selected_keybindings(document, target, strict)
+    if target == "iterm2" and not strict:
+        document = iterm_source(document)
+    return copy_known(document, RULES[target], strict)
 
 
 def jsonc(text):
@@ -175,26 +440,27 @@ def read_snapshot(path, missing=False):
         raise
 
 
-def parse_config(contents, yaml=False):
+def parse_config(contents, yaml=False, plist=False, array=False):
     try:
-        text = contents.decode("utf-8")
-    except UnicodeError:
+        if plist:
+            value = plistlib.loads(contents)
+        else:
+            text = contents.decode("utf-8")
+            text = run_yq(["-o=json", "."], text) if yaml else jsonc(text)
+            value = json.loads(text)
+    except (ValueError, UnicodeError, plistlib.InvalidFileException, OverflowError, TypeError):
         raise ValueError("invalid preference configuration") from None
-    text = run_yq(["-o=json", "."], text) if yaml else jsonc(text)
-    try:
-        value = json.loads(text)
-    except (ValueError, UnicodeError):
-        raise ValueError("invalid preference configuration") from None
-    if type(value) is not dict:
-        raise ValueError("expected a configuration object")
+    expected = list if array else dict
+    if type(value) is not expected:
+        raise ValueError("expected a keybinding array" if array else "expected a configuration object")
     return value
 
 
-def read_config(path, yaml=False, missing=False):
+def read_config(path, yaml=False, missing=False, plist=False, array=False):
     contents = read_snapshot(path, missing)
     if contents is None:
-        return {}, None
-    return parse_config(contents, yaml), contents
+        return ([] if array else {}), None
+    return parse_config(contents, yaml, plist, array), contents
 
 def stage_file(path, contents):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -447,7 +713,9 @@ def rollback_omp_preferences(live, live_target, changes, home, root):
             continue
 
 
-def render(document, yaml=False):
+def render(document, yaml=False, plist=False):
+    if plist:
+        return plistlib.dumps(document, fmt=plistlib.FMT_XML, sort_keys=True).decode("utf-8")
     text = json.dumps(document, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n"
     return run_yq(["-P", "-I", "2", "."], text) if yaml else text
 
@@ -459,57 +727,192 @@ def overlay(original, updates):
         result[key] = overlay(previous, value) if type(value) is dict and type(previous) is dict else value
     return result
 
+def merge_keybindings(original, updates, target):
+    allowed = KEYBINDING_RULES[target]
+    retained = []
+    result = []
+    for binding in original:
+        if binding in allowed:
+            if binding in updates and binding not in retained:
+                result.append(binding)
+                retained.append(binding)
+        else:
+            result.append(binding)
+    result.extend(binding for binding in updates if binding not in retained)
+    return result
+
+
+def overlay_iterm(original, updates):
+    source = iterm_source(original)
+    result = original.copy()
+    result.update(updates.get("global", {}))
+    profile_updates = updates.get("profile", {})
+    if profile_updates:
+        bookmarks = list(original["New Bookmarks"])
+        index = next(i for i, profile in enumerate(bookmarks) if profile is source["profile"])
+        bookmarks[index] = overlay(source["profile"], profile_updates)
+        result["New Bookmarks"] = bookmarks
+    return result
+
 
 def paths(root, home, target):
     if target == "omp":
-        return home / ".omp/agent/config.yml", root / "omp/.config/omp/portable.yml", True
+        return home / ".omp/agent/config.yml", root / "omp/.config/omp/portable.yml", "yaml"
+    if target == "iterm2":
+        return (home / "Library/Preferences/com.googlecode.iterm2.plist",
+                root / "iterm2/.config/iterm2/portable.plist", "plist")
+    if target in KEYBINDING_RULES:
+        app = "Code" if target == "vscode-keybindings" else "Cursor"
+        return (home / "Library/Application Support" / app / "User/keybindings.json",
+                root / "vscode" / app.lower() / "keybindings.json", "array")
     app = "Code" if target == "vscode" else "Cursor"
     return (home / "Library/Application Support" / app / "User/settings.json",
-            root / "vscode" / app.lower() / "settings.json", False)
+            root / "vscode" / app.lower() / "settings.json", "json")
 
 
+
+ITERM_DOMAIN = "com.googlecode.iterm2"
+
+
+def read_iterm_defaults():
+    executable = shutil.which("defaults")
+    if executable is None:
+        raise ValueError("iTerm preference sync requires the macOS defaults command")
+    try:
+        result = subprocess.run(
+            [executable, "export", ITERM_DOMAIN, "-"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+        )
+    except OSError:
+        raise ValueError("could not read iTerm preferences") from None
+    if result.returncode:
+        raise ValueError("could not read iTerm preferences")
+    try:
+        document = plistlib.loads(result.stdout)
+    except (ValueError, UnicodeError, plistlib.InvalidFileException, OverflowError, TypeError):
+        raise ValueError("invalid iTerm preference configuration") from None
+    if type(document) is not dict:
+        raise ValueError("expected an iTerm preferences object")
+    return document, result.stdout
+
+
+def require_iterm_closed():
+    executable = shutil.which("pgrep")
+    if executable is None:
+        raise ValueError("iTerm preference push requires pgrep")
+    try:
+        result = subprocess.run(
+            [executable, "-x", "iTerm2"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+        )
+    except OSError:
+        raise ValueError("could not check iTerm2 process state") from None
+    if result.returncode == 0:
+        raise ValueError("refusing to push iTerm preferences while iTerm2 is running")
+    if result.returncode != 1:
+        raise ValueError("could not check iTerm2 process state")
+
+
+def write_iterm_defaults(live, live_target, expected_document, expected_snapshot,
+                         merged, tracked, tracked_snapshot, home, root):
+    backup_dir = private_backup_dir(home, root)
+    descriptor = lock_preferences(backup_dir)
+    try:
+        if read_snapshot(tracked, missing=True) != tracked_snapshot:
+            raise ValueError("portable preferences changed during synchronization; retry")
+        if ensure_live_external(live, root) != live_target:
+            raise ValueError("live configuration link changed during synchronization; retry")
+        require_iterm_closed()
+        current, _ = read_iterm_defaults()
+        if current != expected_document:
+            raise ValueError("iTerm preferences changed during synchronization; retry")
+        payload = plistlib.dumps(merged, fmt=plistlib.FMT_XML, sort_keys=True)
+        save_backup(live_target, expected_snapshot, backup_dir)
+        executable = shutil.which("defaults")
+        if executable is None:
+            raise ValueError("iTerm preference sync requires the macOS defaults command")
+        try:
+            result = subprocess.run(
+                [executable, "import", ITERM_DOMAIN, "-"], input=payload,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+            )
+        except OSError:
+            raise ValueError("could not update iTerm preferences; recovery snapshot retained") from None
+        if result.returncode:
+            raise ValueError("could not update iTerm preferences; recovery snapshot retained")
+        current, _ = read_iterm_defaults()
+        if current != merged:
+            raise ValueError("iTerm preferences changed during synchronization; recovery snapshot retained")
+        if read_snapshot(tracked, missing=True) != tracked_snapshot:
+            raise ValueError("portable preferences changed during synchronization; recovery snapshot retained")
+        if ensure_live_external(live, root) != live_target:
+            raise ValueError("live configuration link changed during synchronization; recovery snapshot retained")
+        return True
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
 def main(arguments):
+    usage = "usage: agent-config omp|vscode|cursor|vscode-keybindings|cursor-keybindings|iterm2 pull|push|diff"
     if arguments in ([], ["-h"], ["--help"], ["help"]):
-        print("usage: agent-config omp|vscode|cursor pull|push|diff")
+        print(usage)
         return
-    if len(arguments) != 2 or arguments[0] not in RULES or arguments[1] not in {"pull", "push", "diff"}:
-        raise ValueError("usage: agent-config omp|vscode|cursor pull|push|diff")
+    targets = set(RULES) | set(KEYBINDING_RULES)
+    if len(arguments) != 2 or arguments[0] not in targets or arguments[1] not in {"pull", "push", "diff"}:
+        raise ValueError(usage)
 
     target, action = arguments
     root = Path(os.environ.get("DOTFILES_DIR") or Path(__file__).resolve().parents[2])
     home = Path.home()
-    live, tracked, yaml = paths(root, home, target)
+    live, tracked, format_name = paths(root, home, target)
+    yaml, plist, array = format_name == "yaml", format_name == "plist", format_name == "array"
+
+    if target == "iterm2" and action == "push":
+        require_iterm_closed()
 
     if action == "pull":
         if tracked.is_symlink():
             raise ValueError("refusing to replace a symlinked portable preference file")
         tracked_snapshot = read_snapshot(tracked, missing=True)
-        ensure_live_external(live, root)
-        live_document, live_snapshot = read_config(live, yaml)
+        live_target = ensure_live_external(live, root)
+        if target == "iterm2":
+            live_document, live_snapshot = read_iterm_defaults()
+            live_file_snapshot = read_snapshot(live, missing=True)
+        else:
+            live_document, live_snapshot = read_config(live, yaml, plist=plist, array=array)
+            live_file_snapshot = live_snapshot
         snapshot = selected(live_document, target)
+        if target == "iterm2":
+            fresh_document, _ = read_iterm_defaults()
+            if fresh_document != live_document:
+                raise ValueError("iTerm preferences changed during synchronization; retry")
         write_checked(
-            tracked, render(snapshot, yaml),
-            ((live, live_snapshot), (tracked, tracked_snapshot)),
+            tracked, render(snapshot, yaml, plist),
+            ((live, live_file_snapshot), (tracked, tracked_snapshot)),
             tracked_snapshot, home, root,
+            ((live, live_target),) if target == "iterm2" else (),
         )
         print(f"pulled allowlisted preferences for {target}")
         return
 
-    portable_document, tracked_snapshot = read_config(tracked, yaml)
+    portable_document, tracked_snapshot = read_config(tracked, yaml, plist=plist, array=array)
     portable = selected(portable_document, target, strict=True)
-    current_document, live_snapshot = read_config(live, yaml, missing=True)
+    if target == "iterm2":
+        current_document, live_snapshot = read_iterm_defaults()
+        live_file_snapshot = read_snapshot(live, missing=True)
+    else:
+        current_document, live_snapshot = read_config(live, yaml, missing=True, plist=plist, array=array)
+        live_file_snapshot = live_snapshot
     current = current_document
     if action == "diff":
         current = selected(current_document, target)
-        before = render(current)
-        after = render(portable)
+        before = render(current, yaml, plist)
+        after = render(portable, yaml, plist)
         difference = "".join(difflib.unified_diff(
             before.splitlines(True), after.splitlines(True),
             fromfile="live allowlisted preferences", tofile="tracked preferences",
         ))
         print(difference or "live allowlisted preferences already match", end="" if difference else "\n")
         return
-
     if target == "omp":
         # OMP's native CLI addresses only config.yml under PI_CODING_AGENT_DIR.
         live_target = ensure_live_external(live, root)
@@ -572,15 +975,26 @@ def main(arguments):
         return
 
     live_target = ensure_live_external(live, root)
-    merged = overlay(current_document, portable)
+    if target == "iterm2":
+        merged = overlay_iterm(current_document, portable)
+    elif target in KEYBINDING_RULES:
+        merged = merge_keybindings(current_document, portable, target)
+    else:
+        merged = overlay(current_document, portable)
     if merged == current_document:
         print("live allowlisted preferences already match")
         return
-    had_live = write_checked(
-        live_target, render(merged),
-        ((tracked, tracked_snapshot), (live, live_snapshot), (live_target, live_snapshot)),
-        live_snapshot, home, root, ((live, live_target),),
-    )
+    if target == "iterm2":
+        had_live = write_iterm_defaults(
+            live, live_target, current_document, live_snapshot, merged,
+            tracked, tracked_snapshot, home, root,
+        )
+    else:
+        had_live = write_checked(
+            live_target, render(merged, yaml, plist),
+            ((tracked, tracked_snapshot), (live, live_snapshot), (live_target, live_snapshot)),
+            live_snapshot, home, root, ((live, live_target),),
+        )
     print(f"applied allowlisted preferences for {target}")
     if had_live:
         print("previous config backed up privately")

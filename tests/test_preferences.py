@@ -1,8 +1,9 @@
 import json
 import os
-from pathlib import Path
+import plistlib
 import shutil
 import subprocess
+from pathlib import Path
 import stat
 import sys
 import tempfile
@@ -88,6 +89,52 @@ sys.exit(result.returncode)
         if concurrent_edit:
             self.env["AGENT_CONFIG_TEST_CONCURRENT_EDIT"] = "true"
         self.env["PATH"] = str(binary_dir) + os.pathsep + self.env["PATH"]
+
+    def install_fake_iterm2(self, domain, running=False, fail_import=False):
+        binary_dir = self.base / "iterm-bin"
+        binary_dir.mkdir(exist_ok=True)
+        defaults = binary_dir / "defaults"
+        defaults.write_text("""#!/usr/bin/env python3
+import os
+import plistlib
+import sys
+from pathlib import Path
+
+arguments = sys.argv[1:]
+log = Path(os.environ["AGENT_CONFIG_TEST_ITERM_COMMAND_LOG"])
+with log.open("a", encoding="utf-8") as output:
+    output.write(" ".join(arguments) + "\\n")
+domain = Path(os.environ["AGENT_CONFIG_TEST_ITERM_DOMAIN"])
+if arguments == ["export", "com.googlecode.iterm2", "-"]:
+    sys.stdout.buffer.write(domain.read_bytes())
+elif arguments == ["import", "com.googlecode.iterm2", "-"]:
+    payload = sys.stdin.buffer.read()
+    if type(plistlib.loads(payload)) is not dict:
+        sys.exit(1)
+    if os.environ.get("AGENT_CONFIG_TEST_ITERM_IMPORT_FAIL") == "1":
+        sys.exit(1)
+    domain.write_bytes(payload)
+else:
+    sys.exit(2)
+""", encoding="utf-8")
+        defaults.chmod(0o755)
+        pgrep = binary_dir / "pgrep"
+        pgrep.write_text("""#!/usr/bin/env python3
+import os
+import sys
+
+if sys.argv[1:] != ["-x", "iTerm2"]:
+    sys.exit(2)
+sys.exit(0 if os.environ.get("AGENT_CONFIG_TEST_ITERM_RUNNING") == "1" else 1)
+""", encoding="utf-8")
+        pgrep.chmod(0o755)
+        self.env.update({
+            "AGENT_CONFIG_TEST_ITERM_DOMAIN": str(domain),
+            "AGENT_CONFIG_TEST_ITERM_COMMAND_LOG": str(self.base / "iterm-commands"),
+            "AGENT_CONFIG_TEST_ITERM_IMPORT_FAIL": "1" if fail_import else "0",
+            "PATH": str(binary_dir) + os.pathsep + self.env["PATH"],
+        })
+
 
     def install_yq_race(self, target, contents, trigger):
         real_yq = shutil.which("yq")
@@ -199,6 +246,10 @@ ctypes.CDLL = lambda *args, **kwargs: LibraryProxy(real_cdll(*args, **kwargs))
         tracked.write_text(json.dumps({
             "editor.fontSize": 13,
             "workbench.colorTheme": "GitHub Dark High Contrast",
+            "files.autoSave": "afterDelay",
+            "files.trimTrailingWhitespace": True,
+            "editor.wordWrap": "bounded",
+            "[python]": {"editor.defaultFormatter": "ms-python.black-formatter"},
         }), encoding="utf-8")
         live = self.home / "Library/Application Support/Code/User/settings.json"
         live.parent.mkdir(parents=True)
@@ -206,6 +257,9 @@ ctypes.CDLL = lambda *args, **kwargs: LibraryProxy(real_cdll(*args, **kwargs))
             '{\n  // preserved setting, not owned by this projection\n'
             '  "window.zoomLevel": 2,\n'
             '  "editor.fontSize": 11,\n'
+            '  "files.autoSave": "off",\n'
+            '  "[python]": {"editor.defaultFormatter": "ms-python.black-formatter", '
+            '"python.analysis.typeCheckingMode": "basic"},\n'
             '  "custom.url": "https://example.invalid/a,}",\n'
             '}\n', encoding="utf-8",
         )
@@ -217,6 +271,11 @@ ctypes.CDLL = lambda *args, **kwargs: LibraryProxy(real_cdll(*args, **kwargs))
         self.assertEqual(stat.S_IMODE(live.stat().st_mode), 0o600)
         merged = json.loads(live.read_text(encoding="utf-8"))
         self.assertEqual(merged["editor.fontSize"], 13)
+        self.assertEqual(merged["files.autoSave"], "afterDelay")
+        self.assertTrue(merged["files.trimTrailingWhitespace"])
+        self.assertEqual(merged["editor.wordWrap"], "bounded")
+        self.assertEqual(merged["[python]"]["editor.defaultFormatter"], "ms-python.black-formatter")
+        self.assertEqual(merged["[python]"]["python.analysis.typeCheckingMode"], "basic")
         self.assertEqual(merged["window.zoomLevel"], 2)
         self.assertEqual(merged["custom.url"], "https://example.invalid/a,}")
         backups = self.backups("settings.json")
@@ -225,6 +284,92 @@ ctypes.CDLL = lambda *args, **kwargs: LibraryProxy(real_cdll(*args, **kwargs))
         self.assertEqual(stat.S_IMODE(backups[0].stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(backups[0].parent.stat().st_mode), 0o700)
         self.assertEqual(list(live.parent.glob("settings.json.bak-before-agent-config.*")), [])
+
+
+    def test_editor_pull_captures_generic_preferences_and_omits_private_keys(self):
+        cases = (
+            ("vscode", "Code", {
+                "C_Cpp.default.cppStandard": "c++17",
+                "C_Cpp.default.includePath": ["${workspaceFolder}/include"],
+                "C_Cpp.vcFormat.space.pointerReferenceAlignment": "right",
+                "[yaml]": {"editor.quickSuggestions": {"comments": False, "other": True, "strings": True}},
+                "files.associations": {"*.c": "c", "*.testdoc": "privateLanguage"},
+                "files.exclude": {"**/*.o": True},
+                "cSpell.allowCompoundWords": True,
+                "cSpell.language": "en-GB",
+                "chat.disableAIFeatures": True,
+                "github.copilot.enable": {"*": True, "python": False},
+                "git.autofetch": True,
+                "cSpell.userWords": ["privateWord"],
+                "metals.javaHome": "/private/java/home",
+                "http.proxy": "https://proxy.example.invalid",
+                "redhat.telemetry.enabled": True,
+                "security.workspace.trust.untrustedFiles": "open",
+                "claudeCode.environmentVariables": [{"name": "FAKE_TEST_VALUE", "value": "placeholder"}],
+                "terminal.external.osxExec": "/private/app/path",
+            }, {
+                "C_Cpp.default.cppStandard": "c++17",
+                "C_Cpp.vcFormat.space.pointerReferenceAlignment": "right",
+                "[yaml]": {"editor.quickSuggestions": {"comments": False, "other": True, "strings": True}},
+                "files.associations": {"*.c": "c"},
+                "files.exclude": {"**/*.o": True},
+                "redhat.telemetry.enabled": True,
+                "cSpell.allowCompoundWords": True,
+                "cSpell.language": "en-GB",
+                "chat.disableAIFeatures": True,
+                "github.copilot.enable": {"*": True, "python": False},
+                "git.autofetch": True,
+                "security.workspace.trust.untrustedFiles": "open",
+            }),
+            ("cursor", "Cursor", {
+                "[go]": {"editor.codeActionsOnSave": {"source.organizeImports": "explicit"}},
+                "cursor.composer.shouldChimeAfterChatFinishes": True,
+                "cursorpyright.nodeMaxOldSpaceSize": 8192,
+                "github.branchProtection": False,
+                "git.detectWorktrees": False,
+                "github.copilot.enable": {"*": False, "go": True},
+                "security.promptForLocalFileProtocolHandling": False,
+                "git.openRepositoryInParentFolders": "always",
+                "python.createEnvironment.trigger": "off",
+                "files.associations": {"*.c": "c", "*.testdoc": "privateLanguage"},
+                "cSpell.userWords": ["privateWord"],
+                "metals.javaHome": "/private/java/home",
+                "githubPullRequests.pullBranch": "current",
+                "claudeCode.environmentVariables": [{"name": "FAKE_TEST_VALUE", "value": "placeholder"}],
+            }, {
+                "[go]": {"editor.codeActionsOnSave": {"source.organizeImports": "explicit"}},
+                "cursor.composer.shouldChimeAfterChatFinishes": True,
+                "cursorpyright.nodeMaxOldSpaceSize": 8192,
+                "github.branchProtection": False,
+                "git.detectWorktrees": False,
+                "python.createEnvironment.trigger": "off",
+                "github.copilot.enable": {"*": False, "go": True},
+                "security.promptForLocalFileProtocolHandling": False,
+                "files.associations": {"*.c": "c"},
+            }),
+        )
+        for target, app, live_values, expected in cases:
+            with self.subTest(target=target):
+                source_app = "code" if target == "vscode" else "cursor"
+                tracked = self.dotfiles / "vscode" / source_app / "settings.json"
+                tracked.parent.mkdir(parents=True)
+                live = self.home / "Library/Application Support" / app / "User/settings.json"
+                live.parent.mkdir(parents=True)
+                live.write_text(json.dumps(live_values), encoding="utf-8")
+
+                result = self.invoke(target, "pull")
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                projection = json.loads(tracked.read_text(encoding="utf-8"))
+                for key, value in expected.items():
+                    self.assertEqual(projection[key], value)
+                for private_key in (
+                    "C_Cpp.default.includePath", "cSpell.userWords", "metals.javaHome", "http.proxy",
+                    "terminal.external.osxExec", "claudeCode.environmentVariables",
+                    "githubPullRequests.pullBranch", "git.openRepositoryInParentFolders",
+                ):
+                    self.assertNotIn(private_key, projection)
+                self.assertNotIn("*.testdoc", projection.get("files.associations", {}))
 
     def test_invalid_or_unreviewed_editor_preferences_do_not_write(self):
         tracked = self.dotfiles / "vscode/code/settings.json"
@@ -236,7 +381,7 @@ ctypes.CDLL = lambda *args, **kwargs: LibraryProxy(real_cdll(*args, **kwargs))
 
         for preferences in (
             {"editor.fontSize": True},
-            {"window.zoomLevel": 4},
+            {"unreviewed.preference": 4},
         ):
             with self.subTest(preferences=preferences):
                 tracked.write_text(json.dumps(preferences), encoding="utf-8")
@@ -521,6 +666,7 @@ ctypes.CDLL = lambda *args, **kwargs: LibraryProxy(real_cdll(*args, **kwargs))
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups[0].read_bytes(), concurrent.encode("utf-8"))
 
+
     @unittest.skipUnless(shutil.which("yq"), "Mike Farah yq is installed by the dependency stage")
     def test_omp_pull_exports_only_typed_personal_preferences(self):
         tracked = self.dotfiles / "omp/.config/omp/portable.yml"
@@ -534,8 +680,25 @@ ctypes.CDLL = lambda *args, **kwargs: LibraryProxy(real_cdll(*args, **kwargs))
             "theme:\n  dark: dark-github\n  light: light\n"
             "defaultThinkingLevel: auto\n"
             "hideThinkingBlock: true\n"
+            "memory:\n  backend: mnemopi\n"
+            "mnemopi:\n  scoping: per-project-tagged\n  enhancedRecall: true\n  polyphonicRecall: true\n"
+            "magicKeywords:\n  enabled: true\n"
+            "display:\n  showTurnTime: false\n"
+            "spelling:\n  autocomplete: off\n"
+            "edit:\n  autoRepair:\n    enabled: true\n  blackbox:\n    enabled: true\n"
+            "lsp:\n  formatOnWrite: true\n"
+            "worktree:\n  base: ~/grafts\n"
+            "commands:\n  enableClaudeUser: false\n  enableClaudeProject: false\n"
+            "startup:\n  setupWizard: false\n  checkUpdate: false\n"
+            "browser:\n  headless: true\n"
+            "advisor:\n  enabled: true\n"
+            "error:\n  notify: 'on'\n"
+            "terminal:\n  showProgress: true\n"
+            "skills:\n  enableClaudeUser: true\n  enableCodexUser: true\n"
             "stt:\n  enabled: true\n  language: ''\n"
             "speech:\n  enabled: false\n"
+            "python:\n  interpreter: /opt/homebrew/bin/python3\n"
+            "setupVersion: 9\nconsent: true\n"
             "unownedProviderData:\n  endpoint: https://example.invalid\n",
             encoding="utf-8",
         )
@@ -555,10 +718,20 @@ ctypes.CDLL = lambda *args, **kwargs: LibraryProxy(real_cdll(*args, **kwargs))
         ).stdout)
         self.assertEqual(exported["symbolPreset"], "unicode")
         self.assertEqual(exported["theme"]["dark"], "dark-github")
-        self.assertEqual(exported["stt"], {"enabled": True})
+        self.assertEqual(exported["memory"], {"backend": "mnemopi"})
+        self.assertEqual(exported["mnemopi"], {
+            "scoping": "per-project-tagged", "enhancedRecall": True, "polyphonicRecall": True,
+        })
+        self.assertEqual(exported["magicKeywords"], {"enabled": True})
+        self.assertEqual(exported["display"], {"showTurnTime": False})
+        self.assertEqual(exported["spelling"], {"autocomplete": "off"})
+        self.assertEqual(exported["worktree"], {"base": "~/grafts"})
+        self.assertEqual(exported["stt"], {"enabled": True, "language": ""})
         self.assertEqual(exported["speech"], {"enabled": False})
+        self.assertEqual(exported["python"], {"interpreter": "/opt/homebrew/bin/python3"})
+        self.assertNotIn("setupVersion", exported)
+        self.assertNotIn("consent", exported)
         self.assertNotIn("unownedProviderData", exported)
-        self.assertNotIn("language", exported["stt"])
 
 
     @unittest.skipUnless(shutil.which("yq"), "Mike Farah yq is installed by the dependency stage")
@@ -604,6 +777,129 @@ ctypes.CDLL = lambda *args, **kwargs: LibraryProxy(real_cdll(*args, **kwargs))
         self.assertTrue(all(stat.S_IMODE(backup.stat().st_mode) == 0o600 for backup in backups))
         self.assertTrue(all(backup.parent == self.home / ".cache/agent-config" for backup in backups))
         self.assertEqual(list(live.parent.glob("config.yml.bak-before-agent-config.*")), [])
+
+    def test_keybinding_push_preserves_unowned_entries(self):
+        tracked = self.dotfiles / "vscode/code/keybindings.json"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text(json.dumps([
+            {"key": "shift+cmd+r", "command": "-rerunSearchEditorSearch", "when": "inSearchEditor"},
+            {"key": "f5", "command": "-workbench.action.debug.start", "when": "debuggersAvailable && debugState == 'inactive'"},
+        ]), encoding="utf-8")
+        live = self.home / "Library/Application Support/Code/User/keybindings.json"
+        live.parent.mkdir(parents=True)
+        unrelated = {"key": "cmd+shift+k", "command": "workbench.action.files.save", "when": "textInputFocus"}
+        original = json.dumps([
+            {"key": "shift+cmd+r", "command": "-rerunSearchEditorSearch", "when": "inSearchEditor"},
+            unrelated,
+        ])
+        live.write_text(original, encoding="utf-8")
+
+        result = self.invoke("vscode-keybindings", "push")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        merged = json.loads(live.read_text(encoding="utf-8"))
+        self.assertIn(unrelated, merged)
+        self.assertIn({
+            "key": "f5", "command": "-workbench.action.debug.start",
+            "when": "debuggersAvailable && debugState == 'inactive'",
+        }, merged)
+        self.assertIn(original.encode("utf-8"), [backup.read_bytes() for backup in self.backups("keybindings.json")])
+
+    def test_iterm_plist_projection_preserves_profile_identity_and_uses_native_defaults(self):
+        tracked = self.dotfiles / "iterm2/.config/iterm2/portable.plist"
+        tracked.parent.mkdir(parents=True)
+        live = self.home / "Library/Preferences/com.googlecode.iterm2.plist"
+        live.parent.mkdir(parents=True)
+        domain = self.base / "native-iterm-domain.plist"
+        default_profile = {
+            "Guid": "default-guid", "Name": "Default", "Normal Font": "Menlo-Regular 13",
+            "Non Ascii Font": "Monaco 12", "Use Bold Font": True, "Use Italic Font": True,
+            "Use Non-ASCII Font": False, "Columns": 120, "Rows": 40,
+            "Unlimited Scrollback": False, "Scrollback Lines": 100000,
+            "Scrollback in Alternate Screen": False, "Ambiguous Double Width": False,
+            "Transparency": 0.0, "Option Key Sends": 0,
+            "Background Color": {
+                "Color Space": "sRGB", "Red Component": 1.0, "Green Component": 1.0,
+                "Blue Component": 1.0, "Alpha Component": 1.0,
+            },
+            "Foreground Color": {
+                "Color Space": "P3", "Red Component": 0.0, "Green Component": 0.0,
+                "Blue Component": 0.0, "Alpha Component": 1.0,
+            },
+            "Command": "loginShell", "Unowned Profile Setting": "preserve",
+        }
+        other_profile = {"Guid": "other-guid", "Name": "Alternate", "Normal Font": "Other 12"}
+        original_document = {
+            "Default Bookmark Guid": "default-guid", "New Bookmarks": [default_profile, other_profile],
+            "SUEnableAutomaticChecks": True, "HideMenuBarInFullscreen": True,
+            "ShowFullScreenTabBar": True, "UnownedRuntime": {"setting": "preserve"},
+        }
+        domain.write_bytes(plistlib.dumps(original_document, fmt=plistlib.FMT_BINARY))
+        live.write_bytes(plistlib.dumps({"diskOnly": "stale"}, fmt=plistlib.FMT_BINARY))
+        self.install_fake_iterm2(domain)
+        stale_live = live.read_bytes()
+
+        result = self.invoke("iterm2", "pull")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        portable = plistlib.loads(tracked.read_bytes())
+        self.assertEqual(portable["profile"]["Normal Font"], "Menlo-Regular 13")
+        self.assertNotIn("Guid", portable["profile"])
+        self.assertNotIn("Name", portable["profile"])
+        portable["profile"]["Normal Font"] = "Menlo-Regular 14"
+        portable["global"]["HideMenuBarInFullscreen"] = False
+        tracked.write_bytes(plistlib.dumps(portable, fmt=plistlib.FMT_XML))
+        original_domain = domain.read_bytes()
+
+        result = self.invoke("iterm2", "push")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        merged = plistlib.loads(domain.read_bytes())
+        self.assertEqual(merged["Default Bookmark Guid"], "default-guid")
+        self.assertFalse(merged["HideMenuBarInFullscreen"])
+        self.assertEqual(merged["UnownedRuntime"], original_document["UnownedRuntime"])
+        self.assertEqual(merged["New Bookmarks"][0]["Guid"], "default-guid")
+        self.assertEqual(merged["New Bookmarks"][0]["Name"], "Default")
+        self.assertEqual(merged["New Bookmarks"][0]["Normal Font"], "Menlo-Regular 14")
+        self.assertEqual(merged["New Bookmarks"][0]["Command"], "loginShell")
+        self.assertEqual(merged["New Bookmarks"][0]["Unowned Profile Setting"], "preserve")
+        self.assertEqual(merged["New Bookmarks"][1], other_profile)
+        self.assertEqual(live.read_bytes(), stale_live)
+        commands = (self.base / "iterm-commands").read_text(encoding="utf-8").splitlines()
+        self.assertIn("import com.googlecode.iterm2 -", commands)
+        self.assertIn(original_domain, [backup.read_bytes() for backup in self.backups("com.googlecode.iterm2.plist")])
+
+    def test_iterm_push_refuses_while_app_is_running(self):
+        domain = self.base / "native-iterm-domain.plist"
+        domain.write_bytes(plistlib.dumps({}, fmt=plistlib.FMT_BINARY))
+        self.install_fake_iterm2(domain, running=True)
+
+        result = self.invoke("iterm2", "push")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.base / "iterm-commands").exists())
+
+    def test_iterm_import_failure_keeps_recovery_snapshot(self):
+        tracked = self.dotfiles / "iterm2/.config/iterm2/portable.plist"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_bytes(plistlib.dumps({"profile": {"Normal Font": "Menlo-Regular 14"}}))
+        live = self.home / "Library/Preferences/com.googlecode.iterm2.plist"
+        live.parent.mkdir(parents=True)
+        domain = self.base / "native-iterm-domain.plist"
+        original_document = {
+            "Default Bookmark Guid": "default-guid",
+            "New Bookmarks": [{"Guid": "default-guid", "Name": "Default", "Normal Font": "Menlo-Regular 13"}],
+        }
+        original = plistlib.dumps(original_document, fmt=plistlib.FMT_BINARY)
+        domain.write_bytes(original)
+        live.write_bytes(original)
+        self.install_fake_iterm2(domain, fail_import=True)
+
+        result = self.invoke("iterm2", "push")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(domain.read_bytes(), original)
+        self.assertIn(original, [backup.read_bytes() for backup in self.backups("com.googlecode.iterm2.plist")])
 
 if __name__ == "__main__":
     unittest.main()

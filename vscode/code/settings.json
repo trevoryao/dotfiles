@@ -1,5 +1,161 @@
 {
+  "C_Cpp.default.cppStandard": "c++17",
+  "C_Cpp.errorSquiggles": "Enabled",
+  "C_Cpp.formatting": "vcFormat",
+  "C_Cpp.intelliSenseEngineFallback": "Enabled",
+  "C_Cpp.updateChannel": "Insiders",
+  "C_Cpp.vcFormat.indent.caseLabels": true,
+  "C_Cpp.vcFormat.indent.gotoLabels": "leftmostColumn",
+  "C_Cpp.vcFormat.indent.namespaceContents": false,
+  "C_Cpp.vcFormat.indent.preprocessor": "none",
+  "C_Cpp.vcFormat.indent.preserveComment": true,
+  "C_Cpp.vcFormat.newLine.beforeCatch": false,
+  "C_Cpp.vcFormat.newLine.beforeElse": false,
+  "C_Cpp.vcFormat.newLine.beforeOpenBrace.function": "sameLine",
+  "C_Cpp.vcFormat.newLine.beforeOpenBrace.namespace": "sameLine",
+  "C_Cpp.vcFormat.newLine.closeBraceSameLine.emptyFunction": true,
+  "C_Cpp.vcFormat.newLine.closeBraceSameLine.emptyType": true,
+  "C_Cpp.vcFormat.space.beforeConstructorColon": false,
+  "C_Cpp.vcFormat.space.beforeInitializerListOpenBrace": true,
+  "C_Cpp.vcFormat.space.betweenEmptyBraces": true,
+  "C_Cpp.vcFormat.space.pointerReferenceAlignment": "right",
+  "C_Cpp.vcFormat.space.removeAroundMemberOperators": false,
+  "C_Cpp.vcFormat.space.withinInitializerListBraces": false,
+  "[c]": {
+    "editor.semanticHighlighting.enabled": true,
+    "editor.suggest.insertMode": "replace",
+    "editor.wordBasedSuggestions": "off"
+  },
+  "[c][cpp]": {
+    "editor.wordBasedSuggestions": "off"
+  },
+  "[cpp]": {
+    "editor.semanticHighlighting.enabled": true,
+    "editor.suggest.insertMode": "replace",
+    "editor.wordBasedSuggestions": "off"
+  },
+  "[python]": {
+    "diffEditor.ignoreTrimWhitespace": true,
+    "editor.defaultFormatter": "ms-python.black-formatter"
+  },
+  "[scala]": {
+    "breadcrumbs.showArrays": true,
+    "editor.formatOnPaste": true,
+    "editor.formatOnType": true,
+    "editor.suggestSelection": "first",
+    "editor.tabSize": 2
+  },
+  "[yaml]": {
+    "editor.autoIndent": "keep",
+    "editor.insertSpaces": true,
+    "editor.quickSuggestions": {
+      "comments": false,
+      "other": true,
+      "strings": true
+    },
+    "editor.tabSize": 2,
+    "gitlens.codeLens.scopes": [
+      "document"
+    ]
+  },
+  "autoDarkMode.lightTheme": "Atom One Light",
+  "cSpell.allowCompoundWords": true,
+  "cSpell.language": "en-GB",
+  "chat.disableAIFeatures": true,
+  "chat.editing.alwaysSaveWithGeneratedChanges": true,
+  "debug.allowBreakpointsEverywhere": true,
+  "debug.onTaskErrors": "showErrors",
+  "diffEditor.codeLens": true,
+  "diffEditor.ignoreTrimWhitespace": false,
+  "diffEditor.renderSideBySide": true,
+  "discord.workspaceElapsedTime": true,
+  "editor.bracketPairColorization.enabled": false,
   "editor.fontSize": 13,
+  "editor.formatOnType": true,
+  "editor.inlineSuggest.enabled": true,
+  "editor.largeFileOptimizations": false,
+  "editor.multiCursorModifier": "ctrlCmd",
+  "editor.quickSuggestionsDelay": 0,
+  "editor.suggestSelection": "first",
+  "editor.tabCompletion": "on",
+  "editor.wordWrap": "bounded",
+  "editor.wordWrapColumn": 120,
+  "editor.wrappingIndent": "indent",
+  "explorer.confirmDelete": false,
+  "explorer.confirmDragAndDrop": false,
+  "explorer.excludeGitIgnore": true,
+  "extensions.ignoreRecommendations": true,
+  "files.associations": {
+    "*.C": "ucpp",
+    "*.c": "c",
+    "*.cc": "cpp",
+    "*.h": "cpp",
+    "*.js": "javascriptreact"
+  },
+  "files.autoSave": "afterDelay",
+  "files.exclude": {
+    "**/*.d": true,
+    "**/*.o": true
+  },
+  "files.trimTrailingWhitespace": true,
+  "files.watcherExclude": {
+    "**/.ammonite": true,
+    "**/.bloop": true,
+    "**/.metals": true
+  },
+  "git.autofetch": true,
+  "git.confirmSync": false,
+  "git.enableSmartCommit": true,
+  "git.ignoreLegacyWarning": true,
+  "github.copilot.editor.enableAutoCompletions": true,
+  "github.copilot.enable": {
+    "*": true,
+    "c": false,
+    "cpp": false,
+    "go": false,
+    "html": false,
+    "json": true,
+    "markdown": false,
+    "plaintext": false,
+    "python": false,
+    "scala": false,
+    "scminput": false,
+    "tex": false,
+    "yaml": false
+  },
+  "github.copilot.nextEditSuggestions.enabled": true,
+  "gitlens.advanced.messages": {
+    "suppressLineUncommittedWarning": true
+  },
+  "gitlens.showWelcomeOnInstall": false,
+  "go.toolsManagement.autoUpdate": true,
+  "javascript.updateImportsOnFileMove.enabled": "always",
+  "redhat.telemetry.enabled": true,
+  "remote.SSH.connectTimeout": 300,
+  "remote.SSH.showLoginTerminal": true,
+  "scm.defaultViewMode": "tree",
+  "scm.repositories.sortOrder": "path",
+  "security.workspace.trust.untrustedFiles": "open",
+  "tabnine.experimentalAutoImports": true,
+  "terminal.integrated.defaultLocation": "editor",
+  "terminal.integrated.defaultProfile.osx": "zsh",
+  "terminal.integrated.fontFamily": "Menlo for Powerline",
+  "terminal.integrated.gpuAcceleration": "on",
+  "terminal.integrated.shellIntegration.enabled": false,
+  "typescript.updateImportsOnFileMove.enabled": "always",
+  "update.showReleaseNotes": false,
+  "vsintellicode.modify.editor.suggestSelection": "automaticallyOverrodeDefaultValue",
+  "window.autoDetectColorScheme": true,
+  "window.zoomLevel": 0.85,
+  "workbench.activityBar.location": "top",
   "workbench.colorTheme": "GitHub Dark High Contrast",
-  "remote.SSH.connectTimeout": 300
+  "workbench.editor.centeredLayoutAutoResize": false,
+  "workbench.editor.enablePreview": false,
+  "workbench.editorAssociations": {
+    "*.ipynb": "jupyter.notebook.ipynb"
+  },
+  "workbench.preferredDarkColorTheme": "GitHub Dark High Contrast",
+  "workbench.preferredLightColorTheme": "Atom One Light",
+  "workbench.sideBar.location": "left",
+  "workbench.startupEditor": "newUntitledFile"
 }

@@ -22,8 +22,20 @@ INTERNAL_HOST = re.compile(
 )
 PRIVATE_HOST_SUFFIXES = (".internal", ".corp", ".lan", ".local", ".localhost", ".intranet")
 PUBLISHED_PATHS = {
+    "claude/.claude/claude.md",
+    "claude/.claude/cleanup.sh",
+    "gnupg/.gnupg/common.conf",
+    "gnupg/.gnupg/gpg-agent.conf",
+    "iterm2/.config/iterm2/portable.plist",
+    "nvm/.nvm/alias/default",
+    "pi/.pi/agent/prompts/sophie.md",
+    "ponytail/.config/ponytail/config.json",
+    "rbenv/.rbenv/version",
     "omp/.config/omp/portable.yml",
     "omp/.omp/backup-config.sh",
+    "omp/.omp/agent/rules.md",
+    "omp/.omp/plugins/package.json",
+    "omp/.omp/plugins/bun.lock",
     "omp/.omp/agent/extensions/iterm-fork.ts",
     "omp/.omp/agent/extensions/background-awake.ts",
     "omp/.omp/agent/rules/explicit-commit-approval-gate.md",
@@ -37,7 +49,9 @@ PUBLISHED_PATHS = {
     "omp/.omp/agent/rules/no-incidental-architecture-doc-updates.md",
     "ssh/.ssh/personal.conf",
     "vscode/code/settings.json",
+    "vscode/code/keybindings.json",
     "vscode/cursor/settings.json",
+    "vscode/cursor/keybindings.json",
     "zsh/.oh-my-zsh/custom/themes/trevoryao.zsh-theme",
 }
 PRIVATE_PARTS = {

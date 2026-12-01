@@ -7,7 +7,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = ROOT / "install.sh"
-PACKAGES = ("zsh", "git", "vim", "gh", "shell", "omp", "ssh")
+PACKAGES = (
+    "zsh", "git", "vim", "gh", "shell", "omp", "ssh", "claude", "pi",
+    "ponytail", "nvm", "rbenv", "gnupg", "iterm2",
+)
 LATE_SHELL = ROOT / "zsh/.zsh/personal-late.zsh"
 
 
