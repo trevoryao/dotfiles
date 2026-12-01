@@ -1,0 +1,18 @@
+{
+  "name": "omp-iterm-fork",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fork OMP sessions into native iTerm2 panes and tabs",
+  "omp": {
+    "extensions": ["./iterm-fork.ts"],
+    "settings": {
+      "paneDirection": {
+        "type": "enum",
+        "values": ["below", "beside"],
+        "default": "below",
+        "description": "Open forked panes below or beside the current pane. Applies to the next /fork or /fork pane."
+      }
+    }
+  }
+}

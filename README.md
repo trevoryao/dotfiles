@@ -69,6 +69,31 @@ On macOS with OMP configured and the package linked, verify native completion, m
 python3 plugins/pi-caffeinated/smoke.py
 ```
 
+## Fork into native iTerm2 panes and tabs
+
+On macOS, link the local plugin and record its source for reinstalls, then start a new OMP session:
+
+```bash
+omp plugin link "$PWD/plugins/omp-iterm-fork"
+bun add --cwd "$HOME/.omp/plugins" --ignore-scripts --lockfile-only "$PWD/plugins/omp-iterm-fork"
+```
+
+In native iTerm2, `/fork` and `/fork pane` open a pane below the current session; set the plugin's `paneDirection` to `beside` in `/settings` for a side-by-side split. `/fork tab` opens a new tab. The parent stays open; the child inherits its saved history, current model, thinking level, and working directory. Remote sessions and terminal multiplexers retain OMP's built-in behavior.
+
+Verify with the native OMP executable; the smoke option creates and cleans up a separate iTerm2 test window without calling a model:
+
+```bash
+ITERM_FORK_SMOKE=1 omp --print --extension "$PWD/tests/iterm-fork.test.ts" --no-skills --no-rules --no-context-files --no-lsp --no-title --tools '' check
+```
+
+## Keep background jobs awake
+
+Stowing `omp/` links `background-awake.ts`. On macOS it prevents idle system sleep while this session has running background jobs, without preventing display sleep. Completion, cancellation, failure, session switching, and shutdown release the assertion.
+
+```bash
+omp --print --extension "$PWD/tests/background-awake.test.ts" --no-skills --no-rules --no-context-files --no-lsp --no-title --tools '' check
+```
+
 ## Check changes before publication
 
 Install both local hooks explicitly after `deps`:
@@ -104,7 +129,7 @@ python3 -m unittest discover -s tests -v
 | `vim/` | `~/.vimrc` | Indentation and display preferences |
 | `gh/` | `~/.config/gh/config.yml` | Non-auth GitHub CLI preferences |
 | `shell/` | `~/bin/agent-config` | Typed preference projection tool |
-| `omp/` | `~/.config/omp/portable.yml`, `~/.omp/agent/extensions/`, `~/.omp/agent/rules/`, `~/.omp/backup-config.sh`, `~/Library/LaunchAgents/com.trevor.omp-config-backup.plist` | Portable preferences, native iTerm2 fork placement, personal rules, and private local backup automation; live application settings remain separate |
+| `omp/` | `~/.config/omp/portable.yml`, `~/.omp/agent/extensions/`, `~/.omp/agent/rules/`, `~/.omp/backup-config.sh`, `~/Library/LaunchAgents/com.trevor.omp-config-backup.plist` | Portable preferences, personal rules, and private local backup automation; live application settings remain separate |
 | `ssh/` | `~/.ssh/personal.conf` | Personal SSH settings included by the local writable root; no keys or generated host fragments |
 | `vscode/` | Managed by `agent-config` | Code and Cursor allowlisted JSON settings |
 

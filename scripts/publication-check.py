@@ -25,6 +25,7 @@ PUBLISHED_PATHS = {
     "omp/.config/omp/portable.yml",
     "omp/.omp/backup-config.sh",
     "omp/.omp/agent/extensions/iterm-fork.ts",
+    "omp/.omp/agent/extensions/background-awake.ts",
     "omp/.omp/agent/rules/explicit-commit-approval-gate.md",
     "omp/.omp/agent/rules/no-ticket-hunting.md",
     "omp/.omp/agent/rules/no-ui-workarounds-without-authorization.md",

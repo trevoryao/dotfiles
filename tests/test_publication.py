@@ -119,6 +119,7 @@ class PublicationGuardTests(unittest.TestCase):
             "omp/.config/omp/portable.yml",
             "omp/.omp/backup-config.sh",
             "omp/.omp/agent/extensions/iterm-fork.ts",
+            "omp/.omp/agent/extensions/background-awake.ts",
             "omp/.omp/agent/rules/no-incidental-architecture-doc-updates.md",
             "ssh/.ssh/personal.conf",
         ):

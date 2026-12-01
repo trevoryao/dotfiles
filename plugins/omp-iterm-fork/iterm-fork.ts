@@ -1,6 +1,7 @@
 import { access } from "node:fs/promises";
 import { delimiter, resolve } from "node:path";
 import { type ExtensionAPI, type SessionManager, settings } from "@oh-my-pi/pi-coding-agent";
+import { getPluginSettings } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/loader";
 import { isCompiledBinary } from "@oh-my-pi/pi-utils";
 import { classifyMultiplexer, isSsh } from "@oh-my-pi/pi-tui/driver/mux/detect";
 import { getActiveProfile, getConfigDirName } from "@oh-my-pi/pi-utils/dirs";
@@ -9,6 +10,7 @@ const script = `on run argv
   set sourceId to item 1 of argv
   set placement to item 2 of argv
   set launchCommand to item 3 of argv
+  set paneDirection to item 4 of argv
   tell application "iTerm2"
     repeat with sourceWindow in windows
       repeat with sourceTab in tabs of sourceWindow
@@ -16,7 +18,11 @@ const script = `on run argv
           if unique id of sourceSession is sourceId then
             if placement is "pane" then
               tell sourceSession
-                set childSession to split vertically with same profile command launchCommand
+                if paneDirection is "below" then
+                  set childSession to split horizontally with same profile command launchCommand
+                else
+                  set childSession to split vertically with same profile command launchCommand
+                end if
               end tell
             else
               tell sourceWindow
@@ -71,7 +77,7 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 export default function itermFork(pi: ExtensionAPI) {
   pi.on("input", async (event, ctx) => {
-    const match = /^\/fork\s+(pane|tab)\s*$/.exec(event.text);
+    const match = /^\/fork(?:\s+(pane|tab))?\s*$/.exec(event.text);
     if (!match || event.source !== "interactive" || ctx.mode !== "tui" ||
         process.platform !== "darwin" || process.env.TERM_PROGRAM !== "iTerm.app" ||
         !process.env.ITERM_SESSION_ID) return;
@@ -150,10 +156,17 @@ export default function itermFork(pi: ExtensionAPI) {
       const shell = `cd -- ${quote(ctx.sessionManager.getCwd())} && exec ${command.map(quote).join(" ")}`;
       // iTerm's command tokenizer rejects nested POSIX quote escapes; transport opaque bytes instead.
       const payload = Buffer.from(shell).toString("base64");
-      const placement = match[1];
+      const placement = match[1] ?? "pane";
+      const direction = placement === "pane"
+        ? (await getPluginSettings("omp-iterm-fork", ctx.cwd)).paneDirection ?? "below"
+        : "below";
+      if (direction !== "below" && direction !== "beside") {
+        throw new Error("iTerm fork paneDirection must be below or beside.");
+      }
       const result = await pi.exec("/usr/bin/osascript", [
         "-e", script, process.env.ITERM_SESSION_ID.split(":").at(-1)!, placement,
         `/bin/sh -c 'exec /bin/sh -c "$(printf %s ${payload} | /usr/bin/base64 -D)"'`,
+        direction,
       ], { timeout: 15_000 });
       if (result.code !== 0 || !result.stdout.trim()) {
         throw new Error(result.stderr.trim() || "iTerm2 did not acknowledge creating the fork.");
