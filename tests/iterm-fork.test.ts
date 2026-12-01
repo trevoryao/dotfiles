@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, watch, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { type ExtensionAPI, type ExtensionContext, type InputEvent, type InputEventResult, SessionManager, settings } from "@oh-my-pi/pi-coding-agent";
 import { MULTIPLEXER_ENV_KEYS } from "@oh-my-pi/pi-tui/driver/mux/detect";
 import itermFork from "../plugins/omp-iterm-fork/iterm-fork";
@@ -103,6 +102,12 @@ print(json.dumps(shlex.split(base64.b64decode(payload, validate=True).decode()))
       process.argv = savedArgs;
       pass("explicit prompt cache key is preserved");
 
+      for (const text of ["/fork here", "/fork here  "]) {
+        assert.deepEqual(await run(text), { text: "/fork" });
+        assert.equal(launches.length, 0);
+      }
+      pass("fork here delegates to OMP without opening a terminal");
+
       await writeFile(overridesFile, JSON.stringify({ settings: { "omp-iterm-fork": { paneDirection: "beside" } } }));
       assert.equal((await run("/fork"))?.handled, true);
       assert.equal(launches[0][5], "beside");
@@ -113,7 +118,7 @@ print(json.dumps(shlex.split(base64.b64decode(payload, validate=True).decode()))
       await rm(overridesFile);
       pass("native plugin direction settings apply live and reject invalid directions");
 
-      for (const text of ["/fork window", "/fork invalid", "/fork pane extra", "plain message"]) {
+      for (const text of ["/fork window", "/fork invalid", "/fork pane extra", "/fork here extra", "plain message"]) {
         assert.equal(await run(text), undefined);
         assert.equal(launches.length, 0);
       }
@@ -196,20 +201,25 @@ export default function(pi) {
       tty:process.stdin.isTTY,terminal:process.env.ITERM_SESSION_ID.split(':').at(-1)
     });
   });
+  pi.on('session_switch', (_,ctx) => {
+    save('in-place.json', {
+      pid:process.pid,id:ctx.sessionManager.getSessionId(),header:ctx.sessionManager.getHeader(),
+      cwd:ctx.cwd,terminal:process.env.ITERM_SESSION_ID.split(':').at(-1)
+    });
+  });
   pi.on('input', (event,ctx) => {
-    if (['/fork','/fork pane','/fork tab'].includes(event.text)) save('fell-through.json',{text:event.text});
     if (event.text==='/iterm-fork-barrier') {
       const id=ctx.sessionManager.getSessionId();
       save('barrier-'+id+'.json',{id});
+      save('last-barrier.json',{id});
       return {handled:true};
     }
   });
 }`);
-        const extension = fileURLToPath(new URL("../plugins/omp-iterm-fork/iterm-fork.ts", import.meta.url));
         const parentCommand = [
           "env", "-u", "OMP_PROFILE", "-u", "PI_PROFILE", `PI_CODING_AGENT_DIR=${settings.getAgentDir()}`,
           process.execPath, "--fork", manager.getSessionFile()!, "--session-dir", join(directory, "sessions"),
-          "--no-extensions", "--extension", extension, "--extension", recorder, "--thinking", "high",
+          "--extension", recorder, "--thinking", "high",
           "--no-skills", "--no-rules", "--no-context-files", "--no-title", "--no-lsp", "--tools", "",
         ];
         if (ctx.model) parentCommand.push("--model", `${ctx.model.provider}/${ctx.model.id}`);
@@ -221,13 +231,18 @@ export default function(pi) {
         assert.equal(created.code, 0, created.stderr);
         const [windowId, sessionId] = created.stdout.trim().split(":");
         testWindow = windowId;
-        const nativeParentId = (await parentReady).id;
+        const nativeParent = await parentReady;
+        const nativeParentId = nativeParent.id;
         assert.notEqual(nativeParentId, parentId);
         const sourceBarrier = `barrier-${nativeParentId}.json`;
         const sourceSize = async () => {
           const size = await nativeExec("/usr/bin/osascript", ["-e", `tell application "iTerm2"\nrepeat with t in tabs of window id ${windowId}\nrepeat with s in sessions of t\nif unique id of s is "${sessionId}" then return {columns of s, rows of s}\nend repeat\nend repeat\nend tell`]);
           assert.equal(size.code, 0, size.stderr);
           return size.stdout.trim().split(",").map(Number);
+        };
+        const submitSource = async (text: string) => {
+          const submitted = await nativeExec("/usr/bin/osascript", ["-e", `tell application "iTerm2"\nrepeat with t in tabs of window id ${windowId}\nrepeat with s in sessions of t\nif unique id of s is "${sessionId}" then\ntell s to write text (ASCII character 21 & "${text}" & ASCII character 13) newline no\ntell s to write text ("/iterm-fork-barrier" & ASCII character 13) newline no\nreturn\nend if\nend repeat\nend repeat\nend tell`]);
+          assert.equal(submitted.code, 0, submitted.stderr);
         };
         for (const command of ["/fork", "/fork pane", "/fork tab"]) {
           const direction = command === "/fork" ? "below" : "beside";
@@ -239,12 +254,10 @@ export default function(pi) {
           await rm(join(directory, sourceBarrier), { force: true });
           const childReady = waitForReceipt("child.json");
           const sourceHandled = waitForReceipt(sourceBarrier);
-          const submitted = await nativeExec("/usr/bin/osascript", ["-e", `tell application "iTerm2"\nrepeat with t in tabs of window id ${windowId}\nrepeat with s in sessions of t\nif unique id of s is "${sessionId}" then\ntell s to write text (ASCII character 21 & "${command}" & ASCII character 13) newline no\ntell s to write text ("/iterm-fork-barrier" & ASCII character 13) newline no\nreturn\nend if\nend repeat\nend repeat\nend tell`]);
-          assert.equal(submitted.code, 0, submitted.stderr);
+          await submitSource(command);
           const child = await childReady;
           childPids.push(child.pid);
           assert.equal((await sourceHandled).id, nativeParentId);
-          await assert.rejects(readFile(join(directory, "fell-through.json")), { code: "ENOENT" });
           assert.notEqual(child.id, nativeParentId);
           assert.equal(child.header.parentSession, nativeParentId);
           assert.equal(child.cwd, cwd);
@@ -267,6 +280,27 @@ export default function(pi) {
           }
           pass(`real composer ${command} (${direction}): correct pane geometry, consumed once, unchanged parent, inherited history/model/cwd, working child keyboard`);
         }
+        const terminalCount = async () => {
+          const result = await nativeExec("/usr/bin/osascript", ["-e", `tell application "iTerm2"\nset n to 0\nrepeat with t in tabs of window id ${windowId}\nset n to n + (count sessions of t)\nend repeat\nreturn n\nend tell`]);
+          assert.equal(result.code, 0, result.stderr);
+          return Number(result.stdout.trim());
+        };
+        const beforeHere = await terminalCount();
+        const sizeBeforeHere = await sourceSize();
+        await rm(join(directory, "last-barrier.json"), { force: true });
+        const hereReady = waitForReceipt("in-place.json");
+        const hereHandled = waitForReceipt("last-barrier.json");
+        await submitSource("/fork here");
+        const here = await hereReady;
+        assert.notEqual(here.id, nativeParentId);
+        assert.equal(here.header.parentSession, nativeParentId);
+        assert.equal(here.pid, nativeParent.pid);
+        assert.equal(here.terminal, sessionId);
+        assert.equal(here.cwd, cwd);
+        assert.equal((await hereHandled).id, here.id);
+        assert.equal(await terminalCount(), beforeHere);
+        assert.deepEqual(await sourceSize(), sizeBeforeHere);
+        pass("plugin-loaded /fork here: new session and parent lineage, same process and pane, no extra terminal, working composer");
       }
       console.log(`${assertions} native fork checks passed`);
     } catch (error) {

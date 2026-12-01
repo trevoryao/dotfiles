@@ -77,13 +77,14 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 export default function itermFork(pi: ExtensionAPI) {
   pi.on("input", async (event, ctx) => {
-    const match = /^\/fork(?:\s+(pane|tab))?\s*$/.exec(event.text);
+    const match = /^\/fork(?:\s+(pane|tab|here))?\s*$/.exec(event.text);
     if (!match || event.source !== "interactive" || ctx.mode !== "tui" ||
         process.platform !== "darwin" || process.env.TERM_PROGRAM !== "iTerm.app" ||
         !process.env.ITERM_SESSION_ID) return;
 
     // Leave OMP's existing multiplexer and remote-terminal behavior alone.
     if (classifyMultiplexer(process.env) || isSsh(process.env)) return;
+    if (match[1] === "here") return { text: "/fork" };
 
     try {
       if (!ctx.isIdle() || ctx.hasPendingMessages()) {
