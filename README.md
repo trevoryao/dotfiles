@@ -150,4 +150,3 @@ python3 -m unittest discover -s tests -v
 
 The `trevoryao` theme file is preserved unchanged. Its agnoster-derived origin and the MIT notice from Oh My Zsh are documented in `LICENSES/`.
 
-The installer stages, typed preference projection, and publication-guard approach were independently implemented after reviewing [Kye's Stow-based dotfiles](https://github.com/tkh44/dotfiles). That repository is cited as design inspiration; its implementation is not copied or relicensed here.
